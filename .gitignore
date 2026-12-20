@@ -1,0 +1,9 @@
+dist/
+test-output/
+/releases/
+Screenshots/
+settings.json
+*.user
+third-party/*.zip
+third-party/*.tar.gz
+third-party/download/
