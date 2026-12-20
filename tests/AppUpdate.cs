@@ -48,6 +48,10 @@ namespace ToruSnap {
                     Check(Invalid(() => AppUpdate.Extract(input,offer,destination))&&!File.Exists(destination),"破損ZIPから実行ファイルを取り出さない");
                 using (var input=new MemoryStream(zip))AppUpdate.Extract(input,offer,destination);
                 Check(File.Exists(destination),"配布ZIPのハッシュと実行ファイルの版を検証");
+                if(Array.IndexOf(args,"--live")>=0) {
+                    var live=AppUpdate.Check();
+                    Check(live==null||live.Version>current,"公開GitHub APIへ接続して最新バージョンを確認");
+                }
                 return 0;
             } catch (Exception ex) { Console.WriteLine(ex); return 1; }
         }

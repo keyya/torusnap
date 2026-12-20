@@ -52,6 +52,8 @@ namespace ToruSnap {
         }
 
         static HttpWebResponse Get(string url) {
+            // The Framework compiler targets older defaults; GitHub requires TLS 1.2 or later.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "ToruSnap/" + AppInfo.Version;
             request.Timeout = 15000;

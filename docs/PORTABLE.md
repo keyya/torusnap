@@ -1,4 +1,4 @@
-# ToruSnap v1.0.0
+# ToruSnap v1.0.1
 
 Windows向けスクリーンショットツールです。
 

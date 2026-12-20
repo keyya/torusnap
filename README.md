@@ -1,4 +1,4 @@
-# ToruSnap v1.0.0
+# ToruSnap v1.0.1
 
 Windows向けの軽量スクリーンショットツールです。範囲・全画面・ウィンドウを撮影し、PNG・JPEG・WebPで保存できます。
 

@@ -1,4 +1,4 @@
-# ToruSnap v1.0.0 詳しい使い方
+# ToruSnap v1.0.1 詳しい使い方
 
 Windows向けの軽量スクリーンショットツールです。
 
@@ -88,7 +88,7 @@ WebPは100で可逆圧縮、1〜99で非可逆圧縮になります。初期値�
 
 PowerShellで `./build.ps1` を実行すると、Windows標準の.NET Framework C#コンパイラーで `dist/ToruSnap.exe` を生成します。`third-party/libwebp/cwebp.exe` を埋め込み、チェックサムを確認します。取得元・バージョン・ライセンスは `third-party/libwebp/README.md` に記載しています。
 
-配布ZIPは `./package.ps1` で作成します。実行ファイル・ポータブル指定・説明書・更新履歴・第三者表記だけを明示的に収録し、個人設定や撮影画像は含めません。出力は `releases/ToruSnap-v1.0.0-win-x64.zip` と `SHA256SUMS.txt` です。
+配布ZIPは `./package.ps1` で作成します。実行ファイル・ポータブル指定・説明書・更新履歴・第三者表記だけを明示的に収録し、個人設定や撮影画像は含めません。出力は `releases/ToruSnap-v1.0.1-win-x64.zip` と `SHA256SUMS.txt` です。
 
 自己テスト: `dist/ToruSnap.exe --self-test <出力フォルダー>`。結果は出力フォルダーの `result.txt` に記録します。設定の往復、座標計算、PNG/JPEG/WebPの保存、連続ファイル名などを検証します。WebPは `third-party/libwebp/dwebp.exe` で独立してデコードし、全画素と透明度の一致を確認します。
 
