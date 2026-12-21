@@ -14,16 +14,17 @@ namespace ToruSnap {
         readonly PictureBox thumbnail;
         readonly ComboBox delay;
         readonly List<Button> captureButtons=new List<Button>();
-        readonly ToolStripMenuItem[] captureMenu=new ToolStripMenuItem[3];
+        readonly ToolStripMenuItem[] captureMenu=new ToolStripMenuItem[4];
         readonly ToolTip shortcutTips=new ToolTip();
         readonly Button appearanceToggle;
+        readonly Button repeatRegionButton;
         bool hideFirstShow;
         PreviewForm preview;
         readonly CaptureHistory history=new CaptureHistory(CaptureHistory.DefaultLimit);
         readonly ComboBox historySelector;
         CaptureEntry selectedCapture;
         bool busy, exiting, cancel, editingSettings, refreshingLanguage, refreshingHistory;
-        readonly bool[] registered = new bool[3];
+        readonly bool[] registered = new bool[4];
         internal MainForm(Settings value,bool startInTray=false) {
             settings=value;history.SetLimit(value.HistoryLimit);L.SetLanguage(value.Language);hideFirstShow=startInTray;Theme.SetDark(value.DarkMode);Text=AppInfo.WindowTitle("ToruSnap");ClientSize=new Size(680,543);StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;Font=new Font("Yu Gothic UI",10);BackColor=Theme.Paper;ForeColor=Theme.Ink;KeyPreview=true;ShowInTaskbar=!startInTray;
             Icon=MakeIcon();
@@ -37,6 +38,7 @@ namespace ToruSnap {
             Controls.Add(Theme.Label(L.T("撮影までの待ち時間"),28,256,172,30,10,Theme.Muted));
             delay=new ThemedComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(198,257),Size=new Size(93,29)};delay.Items.AddRange(new object[]{L.T("なし"),L.T("1 秒"),L.T("2 秒"),L.T("3 秒"),L.T("4 秒"),L.T("5 秒"),L.T("6 秒"),L.T("7 秒"),L.T("8 秒"),L.T("9 秒"),L.T("10 秒")});delay.SelectedIndex=settings.Delay;delay.SelectedIndexChanged+=delegate {if(refreshingLanguage)return;settings.Delay=delay.SelectedIndex;try {settings.Save(Settings.FilePath);}catch(Exception ex) {status.Text=L.T("設定保存に失敗: ")+ex.Message;}};Controls.Add(delay);
             var folder=Theme.Button(L.T("保存フォルダーを開く"),452,254,200,34);folder.Click+=delegate {OpenFolder();};Controls.Add(folder);
+            repeatRegionButton=Theme.Button(L.T("前回の範囲"),303,254,137,34);repeatRegionButton.Name="RepeatRegionButton";repeatRegionButton.Click+=async delegate {await Take(3);};Controls.Add(repeatRegionButton);
             Controls.Add(Theme.Label(L.T("最近のスクリーンショット"),28,305,500,28,11,Theme.Ink));
             var recent=new Panel {Location=new Point(28,341),Size=new Size(624,125),BackColor=Theme.Surface,Tag=ThemeRole.Surface};Controls.Add(recent);
             thumbnail=new PictureBox {Location=new Point(10,10),Size=new Size(163,105),SizeMode=PictureBoxSizeMode.Zoom,Tag=ThemeRole.Canvas,Cursor=Cursors.Hand};thumbnail.Click+=delegate {ShowPreview();};recent.Controls.Add(thumbnail);
@@ -47,7 +49,8 @@ namespace ToruSnap {
             destination=Theme.Label("",28,475,624,23,9,Theme.Muted);destination.AutoEllipsis=true;Controls.Add(destination);
             status=Theme.Label(L.T("準備できました"),28,507,624,25,9,Theme.Accent);Controls.Add(status);UpdateDestination();
             var menu=new ContextMenuStrip();menu.Items.Add(L.T("ToruSnap を表示"),null,delegate {Restore();});menu.Items.Add(new ToolStripSeparator());
-            captureMenu[0]=(ToolStripMenuItem)menu.Items.Add(L.T("範囲を選択"),null,async delegate {await Take(0);});captureMenu[1]=(ToolStripMenuItem)menu.Items.Add(L.T("全画面"),null,async delegate {await Take(1);});captureMenu[2]=(ToolStripMenuItem)menu.Items.Add(L.T("ウィンドウ"),null,async delegate {await Take(2);});menu.Items.Add(new ToolStripSeparator());
+            captureMenu[0]=(ToolStripMenuItem)menu.Items.Add(L.T("範囲を選択"),null,async delegate {await Take(0);});captureMenu[1]=(ToolStripMenuItem)menu.Items.Add(L.T("全画面"),null,async delegate {await Take(1);});captureMenu[2]=(ToolStripMenuItem)menu.Items.Add(L.T("ウィンドウ"),null,async delegate {await Take(2);});
+            captureMenu[3]=(ToolStripMenuItem)menu.Items.Add(L.T("前回の範囲"),null,async delegate {await Take(3);});menu.Items.Add(new ToolStripSeparator());
             var aboutMenu=menu.Items.Add(L.T("バージョン情報"),null,delegate {ShowAbout();});aboutMenu.Name="AboutMenuItem";
             menu.Items.Add(L.T("終了"),null,delegate {exiting=true;Close();});
             tray=new NotifyIcon {Icon=Icon,Text="ToruSnap",ContextMenuStrip=menu,Visible=true};tray.DoubleClick+=delegate {Restore();};
@@ -157,9 +160,10 @@ namespace ToruSnap {
         }
         void UpdateShortcutLabels() {
             var bindings=settings.GetHotkeys();
-            for(int i=0;i<captureButtons.Count;i++) {
+            for(int i=0;i<bindings.Length;i++) {
                 string label=settings.Hotkeys&&bindings[i].Enabled?bindings[i].DisplayName:L.T("ショートカットなし");
-                ((CaptureButton)captureButtons[i]).SetShortcut(label);shortcutTips.SetToolTip(captureButtons[i],label);
+                if(i<captureButtons.Count) {((CaptureButton)captureButtons[i]).SetShortcut(label);shortcutTips.SetToolTip(captureButtons[i],label);}
+                else if(repeatRegionButton!=null)shortcutTips.SetToolTip(repeatRegionButton,L.T("前回と同じ範囲を撮影します。")+"\n"+label);
                 if(captureMenu[i]!=null)captureMenu[i].ShortcutKeyDisplayString=settings.Hotkeys&&bindings[i].Enabled?bindings[i].DisplayName:"";
             }
         }
@@ -169,14 +173,14 @@ namespace ToruSnap {
             if(!IsHandleCreated)return;UnregisterKeys();UpdateShortcutLabels();
             if(!settings.Hotkeys) {if(status!=null&&showReady)status.Text=L.T("準備できました  ·  ショートカットは無効");return;}
             var failed=new List<string>();var bindings=settings.GetHotkeys();
-            for(int i=0;i<3;i++) {if(!bindings[i].Enabled)continue;registered[i]=Native.RegisterHotKey(Handle,4100+i,bindings[i].RegistrationModifiers,(uint)bindings[i].Key);if(!registered[i])failed.Add(HotkeyBinding.ActionName(i)+": "+bindings[i].DisplayName);}
+            for(int i=0;i<bindings.Length;i++) {if(!bindings[i].Enabled)continue;registered[i]=Native.RegisterHotKey(Handle,4100+i,bindings[i].RegistrationModifiers,(uint)bindings[i].Key);if(!registered[i])failed.Add(HotkeyBinding.ActionName(i)+": "+bindings[i].DisplayName);}
             if(status!=null) {if(failed.Count>0)status.Text=L.T("登録できないキー: ")+String.Join(" / ",failed.ToArray())+L.T("（ボタンから撮影できます）");else if(showReady)status.Text=L.T("準備できました  ·  ショートカット設定を反映しました");shortcutTips.SetToolTip(status,status.Text);}
         }
-        void UnregisterKeys() {if(!IsHandleCreated)return;for(int i=0;i<3;i++) if(registered[i]) {Native.UnregisterHotKey(Handle,4100+i);registered[i]=false;}}
+        void UnregisterKeys() {if(!IsHandleCreated)return;for(int i=0;i<registered.Length;i++) if(registered[i]) {Native.UnregisterHotKey(Handle,4100+i);registered[i]=false;}}
         protected override void WndProc(ref Message message) {
             if(message.Msg==0x0312) {
                 int kind=message.WParam.ToInt32()-4100;
-                if(kind>=0&&kind<3) {
+                if(kind>=0&&kind<registered.Length) {
                     var binding=settings.GetHotkeys()[kind];long packed=message.LParam.ToInt64();
                     if(!editingSettings&&settings.Hotkeys&&binding.Enabled&&registered[kind]&&binding.Key==(int)((packed>>16)&0xffff)&&binding.Modifiers==(int)(packed&15))BeginInvoke(new Action(async delegate {if(!editingSettings)await Take(kind);}));
                     return;
@@ -193,7 +197,7 @@ namespace ToruSnap {
             }
         }
         async Task Take(int kind) {
-            if(busy||editingSettings)return;busy=true;UnregisterKeys();cancel=false;foreach(var button in captureButtons)button.Enabled=false;
+            if(busy||editingSettings)return;busy=true;UnregisterKeys();cancel=false;foreach(var button in captureButtons)button.Enabled=false;repeatRegionButton.Enabled=false;
             historySelector.Enabled=false;
             bool restore=Visible&&WindowState!=FormWindowState.Minimized;
             bool previewWasVisible=preview!=null&&!preview.IsDisposed&&preview.Visible;
@@ -204,12 +208,24 @@ namespace ToruSnap {
                 if(cancel)return;Hide();if(previewWasVisible)preview.Hide();await Task.Delay(240);
                 Rectangle bounds=SystemInformation.VirtualScreen;
                 DateTime capturedAt=DateTime.Now;
-                using(var desktop=ToruSnap.Capture.Desktop(bounds,settings.IncludeCursor)) {
-                    if(kind==1)captured=(Bitmap)desktop.Clone();
-                    else using(var overlay=new CaptureOverlay(desktop,bounds,kind==2)) {if(overlay.ShowDialog()==DialogResult.OK)captured=overlay.Result;}
+                Rectangle confirmedRegion=Rectangle.Empty;
+                if(kind==3&&ToruSnap.Capture.ValidRegion(settings.LastRegion,bounds)&&Array.Exists(Screen.AllScreens,delegate(Screen screen) {return screen.Bounds.IntersectsWith(settings.LastRegion);}))
+                    captured=ToruSnap.Capture.Desktop(settings.LastRegion,settings.IncludeCursor);
+                else {
+                    if(kind==3)status.Text=L.T("撮影範囲が未登録または画面の外にあるため、範囲を選択してください。");
+                    using(var desktop=ToruSnap.Capture.Desktop(bounds,settings.IncludeCursor)) {
+                        if(kind==1)captured=(Bitmap)desktop.Clone();
+                        else using(var overlay=new CaptureOverlay(desktop,bounds,kind==2)) {
+                            if(overlay.ShowDialog()==DialogResult.OK) {captured=overlay.Result;if(kind!=2)confirmedRegion=overlay.ConfirmedRegion;}
+                        }
+                    }
                 }
                 if(captured==null) {status.Text=L.T("撮影をキャンセルしました");return;}
                 var warnings=new List<string>();string savedPath=null;
+                if(!confirmedRegion.IsEmpty&&confirmedRegion!=settings.LastRegion) {
+                    settings.LastRegion=confirmedRegion;
+                    try {settings.Save(Settings.FilePath);}catch(Exception ex) {warnings.Add(L.T("撮影範囲の保存: ")+ex.Message);}
+                }
                 if(settings.AutoSave)try {savedPath=ToruSnap.Capture.Save(captured,settings,capturedAt);}catch(Exception ex) {warnings.Add(L.T("ファイル保存: ")+ex.Message);}
                 bool copied=false;
                 if(settings.Copy) {
@@ -230,7 +246,7 @@ namespace ToruSnap {
                 if(warnings.Count>0)MessageBox.Show(preview!=null&&preview.Visible?(IWin32Window)preview:this,String.Join("\n",warnings.ToArray()),L.T("撮影できましたが一部の処理に失敗しました"),MessageBoxButtons.OK,MessageBoxIcon.Warning);
             } catch(Exception ex) {if(restore)Restore();MessageBox.Show(this,L.T("撮影できませんでした。\n")+ex.Message,"ToruSnap",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             finally {
-                if(captured!=null)captured.Dispose();busy=false;foreach(var button in captureButtons)button.Enabled=true;
+                if(captured!=null)captured.Dispose();busy=false;foreach(var button in captureButtons)button.Enabled=true;repeatRegionButton.Enabled=true;
                 historySelector.Enabled=history.Items.Count>0;
                 if(restore&&!Visible)Restore();
                 if(!captureCompleted&&previewWasVisible&&preview!=null&&!preview.IsDisposed&&!preview.Visible)preview.Show();

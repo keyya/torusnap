@@ -20,17 +20,18 @@ namespace ToruSnap {
         internal Bitmap Thumbnail() {
             if(Image==null)return null;
             if(thumbnail!=null&&thumbnailRevision==Drawings.Revision)return thumbnail;
-            var size=AspectResize.Fit(Image.Size,new Size(163,105));var next=new Bitmap(size.Width,size.Height);
+            var size=AspectResize.Fit(Drawings.RenderedSize(Image.Size),new Size(163,105));var next=new Bitmap(size.Width,size.Height);
             try {using(var g=Graphics.FromImage(next)) {
                 g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                g.DrawImage(Image,new Rectangle(Point.Empty,size));
-                g.ScaleTransform((float)size.Width/Image.Width,(float)size.Height/Image.Height);Drawings.Paint(g);
+                if(Drawings.Count==0)g.DrawImage(Image,new Rectangle(Point.Empty,size));
+                else using(var rendered=Drawings.Render(Image))g.DrawImage(rendered,new Rectangle(Point.Empty,size));
             }}catch {next.Dispose();throw;}
             if(thumbnail!=null)thumbnail.Dispose();thumbnail=next;thumbnailRevision=Drawings.Revision;return thumbnail;
         }
         public override string ToString() {
             if(Image==null)return "";
-            return TakenAt.ToString("MM/dd HH:mm:ss.fff",CultureInfo.InvariantCulture)+"  ·  "+Image.Width+" × "+Image.Height+" px  ·  "+L.T(IsSaved?"保存済み":"未保存");
+            var size=Drawings.RenderedSize(Image.Size);
+            return TakenAt.ToString("MM/dd HH:mm:ss.fff",CultureInfo.InvariantCulture)+"  ·  "+size.Width+" × "+size.Height+" px  ·  "+L.T(IsSaved?"保存済み":"未保存");
         }
         public void Dispose() {if(thumbnail!=null) {thumbnail.Dispose();thumbnail=null;}if(Image!=null) {Image.Dispose();Image=null;}}
     }

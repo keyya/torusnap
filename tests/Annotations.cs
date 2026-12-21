@@ -12,6 +12,72 @@ namespace ToruSnap {
         static void Invoke(object value,string name,params object[] args) {value.GetType().GetMethod(name,Private).Invoke(value,args);}
         static void Check(bool condition,string text) {if(!condition)throw new Exception(text);passed++;Console.WriteLine("PASS: "+text);}
         static Bitmap White(int width,int height) {var result=new Bitmap(width,height);using(var g=Graphics.FromImage(result))g.Clear(Color.White);return result;}
+        static Bitmap Stripes(int width,int height) {
+            var result=White(width,height);
+            using(var g=Graphics.FromImage(result))for(int x=0;x<width;x+=8)g.FillRectangle(Brushes.Black,x,0,4,height);
+            return result;
+        }
+        static DrawingMark Effect(DrawingTool tool,int strength,PointF first,PointF last) {
+            return new DrawingMark(tool,Color.Red,4,new[]{first,last},effectStrength:strength);
+        }
+        static bool Gray(Color pixel) {return pixel.R>20&&pixel.R<235&&pixel.R==pixel.G&&pixel.G==pixel.B&&pixel.A==255;}
+        static void TestCrop() {
+            using(var original=Stripes(64,48)) {
+                var model=new AnnotationDocument();
+                model.Add(Effect(DrawingTool.Mosaic,8,new PointF(8,8),new PointF(24,24)));
+                model.Add(Effect(DrawingTool.Crop,12,new PointF(40,32),new PointF(8,8)));
+                using(var cropped=model.Render(original)) {
+                    Check(cropped.Size==new Size(32,24)&&model.RenderedSize(original.Size)==cropped.Size,"逆方向のトリミングで正確な範囲と寸法を取得");
+                    Check(Gray(cropped.GetPixel(2,2))&&cropped.GetPixel(28,2).ToArgb()==original.GetPixel(36,10).ToArgb(),"トリミング前の加工と元画像の画素を保持");
+                }
+                model.Add(new DrawingMark(DrawingTool.Pen,Color.Red,4,new[]{new PointF(20,12)}));
+                model.Add(Effect(DrawingTool.Crop,12,new PointF(16,8),new PointF(40,30)));
+                using(var cropped=model.Render(original))Check(cropped.Size==new Size(16,16)&&Red(cropped,4,4),"追加描画は切り出し後の座標を使用し、再トリミングと端の制限に対応");
+                model.Undo();using(var cropped=model.Render(original))Check(cropped.Size==new Size(32,24)&&Red(cropped,20,12),"再トリミングを元に戻すと寸法と描画が復元");
+                model.Clear();using(var restored=model.Render(original))Check(restored.Size==original.Size&&restored.GetPixel(8,8).ToArgb()==original.GetPixel(8,8).ToArgb(),"編集のクリアで元の画像を復元");
+                model.Undo();Check(model.RenderedSize(original.Size)==new Size(32,24),"編集クリアを元に戻すとトリミングも復元");
+            }
+        }
+        static void TestPixelEffects() {
+            using(var original=Stripes(64,48)) {
+                var model=new AnnotationDocument();
+                model.Add(Effect(DrawingTool.Mosaic,8,new PointF(32,32),new PointF(8,8)));
+                using(var result=model.Render(original)) {
+                    Check(result.GetPixel(8,12).R==127&&result.GetPixel(15,15).R==127,"逆方向のモザイクは選択範囲内のブロックを平均化");
+                    Check(result.GetPixel(7,12).ToArgb()==original.GetPixel(7,12).ToArgb()&&result.GetPixel(32,12).ToArgb()==original.GetPixel(32,12).ToArgb(),"モザイクの選択範囲外を変更しない");
+                }
+                var finer=new AnnotationDocument();finer.Add(Effect(DrawingTool.Mosaic,4,new PointF(8,8),new PointF(32,32)));
+                using(var result=finer.Render(original))Check(result.GetPixel(8,12).R==0&&result.GetPixel(12,12).R==255,"モザイクの強度はブロックの大きさに反映");
+                model.Add(Effect(DrawingTool.Blur,5,new PointF(40,8),new PointF(64,48)));
+                using(var result=model.Render(original)) {
+                    Check(Gray(result.GetPixel(50,20))&&Gray(result.GetPixel(63,47)),"ぼかしを画像の右端・下端まで適用");
+                    Check(result.GetPixel(10,12).R==127&&result.GetPixel(39,20).ToArgb()==original.GetPixel(39,20).ToArgb(),"モザイクとぼかしを別々の範囲に併用");
+                }
+                Check(original.GetPixel(8,12).R==0&&original.GetPixel(12,12).R==255,"加工後も元画像を維持");
+                model.Undo();
+                using(var result=model.Render(original))Check(result.GetPixel(50,20).ToArgb()==original.GetPixel(50,20).ToArgb()&&result.GetPixel(10,12).R==127,"元に戻すで直近のぼかしだけを解除");
+            }
+            using(var original=White(64,40)) {
+                using(var g=Graphics.FromImage(original)) {g.Clear(Color.Black);g.FillRectangle(Brushes.White,30,0,4,40);}
+                var weak=new AnnotationDocument();weak.Add(Effect(DrawingTool.Blur,2,new PointF(0,0),new PointF(64,40)));
+                var strong=new AnnotationDocument();strong.Add(Effect(DrawingTool.Blur,20,new PointF(0,0),new PointF(64,40)));
+                using(var low=weak.Render(original))using(var high=strong.Render(original))
+                    Check(low.GetPixel(31,20).R>high.GetPixel(31,20).R,"ぼかしは強度を上げると広い範囲で平滑化");
+                var model=new AnnotationDocument();
+                model.Add(new DrawingMark(DrawingTool.Pen,Color.Red,6,new[]{new PointF(18,18)}));
+                model.Add(Effect(DrawingTool.Mosaic,16,new PointF(8,8),new PointF(24,24)));
+                using(var covered=model.Render(original))
+                    Check(covered.GetPixel(18,18).R<200&&covered.GetPixel(18,18).ToArgb()==covered.GetPixel(8,8).ToArgb(),"先に追加した描画にもモザイクを適用");
+                model.Add(new DrawingMark(DrawingTool.Pen,Color.Blue,4,new[]{new PointF(18,18)}));
+                using(var result=model.Render(original))Check(result.GetPixel(18,18).B==255,"モザイクの後に描いた線を上に表示");
+            }
+            using(var original=White(32,24)) {
+                using(var g=Graphics.FromImage(original)) {g.Clear(Color.Black);g.FillRectangle(Brushes.White,0,8,32,4);}
+                var model=new AnnotationDocument();model.Add(Effect(DrawingTool.Blur,5,new PointF(4,4),new PointF(28,20)));
+                using(var result=model.Render(original))
+                    Check(Gray(result.GetPixel(16,9))&&Gray(result.GetPixel(16,14))&&result.GetPixel(3,9).R==255,"縦方向もぼかし、隣接する範囲外の画素を維持");
+            }
+        }
         static bool Red(Bitmap image,int x,int y) {var c=image.GetPixel(x,y);return c.R>200&&c.G<80&&c.B<80;}
         static void Shot(Form form,string name) {Application.DoEvents();using(var image=new Bitmap(form.Width,form.Height)) {form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));}}
         static Button FindButton(Control control,string text) {foreach(Control child in control.Controls) {if(child is Button&&child.Text==text)return (Button)child;var found=FindButton(child,text);if(found!=null)return found;}return null;}
@@ -68,6 +134,8 @@ namespace ToruSnap {
             try {
                 string root=AppDomain.CurrentDomain.BaseDirectory;
                 File.WriteAllText(Path.Combine(root,"portable.txt"),"test");L.SetLanguage("ja");
+                TestPixelEffects();
+                TestCrop();
                 var model=new AnnotationDocument();
                 using(var original=White(400,240)) {
                     model.Add(new DrawingMark(DrawingTool.Ellipse,Color.Red,6,new[]{new PointF(20,20),new PointF(100,100)}));
@@ -90,6 +158,7 @@ namespace ToruSnap {
                 var mapped=PreviewForm.ToImagePoint(new Point(150,225),rect,new Size(800,400));
                 Check(rect.Y==150&&Math.Abs(mapped.X-200)<0.01&&Math.Abs(mapped.Y-100)<0.01,"縮小表示と余白を考慮して画像座標へ変換");
                 Check(PreviewForm.ToImagePoint(new Point(-10,900),rect,new Size(800,400))==new PointF(0,399),"ドラッグが画像外へ出ても座標を画像内へ制限");
+                Check(PreviewForm.ToImagePoint(new Point(900,900),rect,new Size(800,400),true)==new PointF(800,400),"加工の範囲は画像の最終ピクセルまで含む");
                 var options=Settings.Defaults();options.Hotkeys=false;options.Tray=false;options.AutoSave=false;options.Copy=false;options.ShowPreview=false;options.Save(Settings.FilePath);
                 using(var main=new MainForm(options)) {
                     main.Show();main.RememberCapture(White(800,480),null,DateTime.Now);var history=(CaptureHistory)Field(main,"history");var first=history.Items[0];
@@ -129,7 +198,7 @@ namespace ToruSnap {
                     toolbar.Items["ClearDrawing"].PerformClick();Check(first.Drawings.Count==0&&!first.IsSaved&&((Bitmap)Field(preview,"image")).GetPixel(140,40).G==255,"描画のクリアで元画像へ戻り、未保存へ更新");
                     toolbar.Items["UndoDrawing"].PerformClick();Check(first.Drawings.Count==3&&first.IsSaved,"クリア後の元に戻すで保存した図形とテキストを復元");
                     L.SetLanguage("en");Theme.SetDark(true);Application.DoEvents();
-                    Check(editor.Text=="Edit image"&&toolbar.Items["ToolPen"].Text=="Brush"&&toolbar.Items["ClearDrawing"].Text=="Clear drawings"&&toolbar.BackColor==Theme.Surface,"編集ボタンと描画ツールが英語・ダークモードに追従");
+                    Check(editor.Text=="Edit image"&&toolbar.Items["ToolPen"].Text=="Brush"&&toolbar.Items["ClearDrawing"].Text=="Clear edits"&&toolbar.BackColor==Theme.Surface,"編集ボタンと描画ツールが英語・ダークモードに追従");
                     Tool(preview,DrawingTool.Text);DarkNumbers(preview,"ダークへ切替後");Shot(preview,"editing-en-dark");
                     viewport=((Panel)Field(preview,"surface")).Height;editor.PerformClick();Check(!toolbar.Visible&&Math.Abs(((Panel)Field(preview,"surface")).Height-viewport)<=2&&first.Drawings.Count==3,"画像編集を閉じても描画内容と表示領域を維持");
                     preview.Close();FindButton(main,"Open preview").PerformClick();Check(first.Drawings.Count==3&&Red((Bitmap)Field(preview= (PreviewForm)Field(main,"preview"),"image"),140,40),"プレビューを閉じて開き直しても描画を保持");
@@ -146,6 +215,62 @@ namespace ToruSnap {
                     Shot(preview,"editing-en-compact");
                     Tool(preview,DrawingTool.Text);var compactTools=(ToolStrip)Field(preview,"drawingBar");compactTools.OverflowButton.ShowDropDown();Application.DoEvents();
                     Theme.SetDark(false);Theme.SetDark(true);Application.DoEvents();DarkNumbers(preview,"省略メニューでモード切替後");compactTools.OverflowButton.HideDropDown();
+                    main.Close();
+                }
+                L.SetLanguage("ja");Theme.SetDark(false);
+                using(var main=new MainForm(options)) {
+                    main.Show();main.RememberCapture(Stripes(800,480),null,DateTime.Now);var entry=((CaptureHistory)Field(main,"history")).Items[0];
+                    FindButton(main,"プレビューを開く").PerformClick();Application.DoEvents();var preview=(PreviewForm)Field(main,"preview");
+                    ((Button)Field(preview,"editButton")).PerformClick();Tool(preview,DrawingTool.Mosaic);
+                    var strength=(TrackBar)Field(preview,"effectStrength");var toolbar=(ToolStrip)Field(preview,"drawingBar");
+                    Check(((ToolStripControlHost)Field(preview,"effectStrengthHost")).Available&&strength.Minimum==2&&strength.Maximum==40&&!toolbar.Items["DrawingColor"].Available,"モザイク選択時に強度スライダーを表示");
+                    strength.Value=16;
+                    Drag(preview,DrawingTool.Mosaic,new PointF(40,40),new PointF(240,180));
+                    var image=(Bitmap)Field(preview,"image");Check(entry.Drawings.Count==1&&Gray(image.GetPixel(100,100))&&image.GetPixel(300,100).ToArgb()==entry.Image.GetPixel(300,100).ToArgb(),"拡大縮小表示でドラッグした範囲にモザイクを反映");
+                    strength.Value=22;Drag(preview,DrawingTool.Blur,new PointF(320,180),new PointF(550,330));
+                    Check(entry.Drawings.Count==2&&entry.Drawings.Snapshot()[0].EffectStrength==16&&entry.Drawings.Snapshot()[1].EffectStrength==22&&Gray(((Bitmap)Field(preview,"image")).GetPixel(420,240)),"複数箇所で加工強度を個別に保持");
+                    string path=Path.Combine(root,"mosaic-blur.png");preview.SaveTo(path,"PNG");
+                    using(var saved=new Bitmap(path))Check(saved.Size==entry.Image.Size&&Gray(saved.GetPixel(100,100))&&Gray(saved.GetPixel(420,240))&&entry.IsSaved,"保存画像に両方の加工を反映");
+                    using(var expected=entry.Drawings.Render(entry.Image)) {
+                        var thumb=entry.Thumbnail();using(var scaled=new Bitmap(thumb.Width,thumb.Height)) {
+                            using(var graphics=Graphics.FromImage(scaled)) {graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;graphics.DrawImage(expected,new Rectangle(Point.Empty,thumb.Size));}
+                            Check(thumb.GetPixel(20,20).ToArgb()==scaled.GetPixel(20,20).ToArgb()&&thumb.GetPixel(85,48).ToArgb()==scaled.GetPixel(85,48).ToArgb(),"メインのサムネイルにもモザイクとぼかしを反映");
+                        }
+                    }
+                    Shot(preview,"effects-ja-light");
+                    L.SetLanguage("en");Theme.SetDark(true);Application.DoEvents();
+                    Check(toolbar.Items["ToolMosaic"].Text=="Mosaic"&&toolbar.Items["ToolBlur"].Text=="Blur"&&strength.AccessibleName=="Effect strength (px)"&&((ToolStripLabel)Field(preview,"effectStrengthLabel")).Text=="Strength 22 px","英語表示と強度の数値表示");
+                    Shot(preview,"effects-en-dark");
+                    toolbar.Items["UndoDrawing"].PerformClick();Check(entry.Drawings.Count==1&&!entry.IsSaved&&((Bitmap)Field(preview,"image")).GetPixel(420,240).ToArgb()==entry.Image.GetPixel(420,240).ToArgb(),"加工後の元に戻すと保存済み状態を更新");
+                    preview.Close();FindButton(main,"Open preview").PerformClick();preview=(PreviewForm)Field(main,"preview");Check(Gray(((Bitmap)Field(preview,"image")).GetPixel(100,100)),"プレビューの再表示でも加工済み画像を保持");
+                    ((Button)Field(preview,"editButton")).PerformClick();
+                    ((Button)Field(preview,"zoom")).PerformClick();
+                    Tool(preview,DrawingTool.Crop);toolbar=(ToolStrip)Field(preview,"drawingBar");
+                    Check(toolbar.Items["ToolCrop"].Text=="Crop"&&!toolbar.Items["DrawingColor"].Available&&!((ToolStripControlHost)Field(preview,"effectStrengthHost")).Available,"英語・ダークモードのトリミングツールと専用表示");
+                    Mouse(preview,"DrawingMouseDown",Position(preview,new PointF(40,40)));
+                    Mouse(preview,"DrawingMouseMove",Position(preview,new PointF(360,240)));
+                    Shot(preview,"crop-selection-en-dark");
+                    Mouse(preview,"DrawingMouseUp",Position(preview,new PointF(360,240)));Application.DoEvents();
+                    Check(((Bitmap)Field(preview,"image")).Size==new Size(320,200)&&entry.Image.Size==new Size(800,480)&&!entry.IsSaved,"実寸表示のトリミングで画像寸法を変更し、元画像は保持");
+                    Check(entry.ToString().Contains("320 × 200")&&entry.Thumbnail().Size==AspectResize.Fit(new Size(320,200),new Size(163,105)),"履歴の寸法とサムネイルを切り出し後に更新");
+                    Drag(preview,DrawingTool.Pen,new PointF(20,20),new PointF(80,40));
+                    string cropPath=Path.Combine(root,"cropped.png");preview.SaveTo(cropPath,"PNG");
+                    using(var saved=new Bitmap(cropPath))Check(saved.Size==new Size(320,200)&&Gray(saved.GetPixel(60,60))&&Red(saved,50,30)&&entry.IsSaved,"保存画像にトリミング・モザイク・追加描画を反映");
+                    preview.Close();FindButton(main,"Open preview").PerformClick();preview=(PreviewForm)Field(main,"preview");
+                    Check(((Bitmap)Field(preview,"image")).Size==new Size(320,200),"再表示してもトリミングを保持");
+                    ((Button)Field(preview,"editButton")).PerformClick();toolbar=(ToolStrip)Field(preview,"drawingBar");
+                    toolbar.Items["UndoDrawing"].PerformClick();toolbar.Items["UndoDrawing"].PerformClick();
+                    Check(((Bitmap)Field(preview,"image")).Size==new Size(800,480)&&Gray(((Bitmap)Field(preview,"image")).GetPixel(100,100)),"トリミングの元に戻すで元の寸法と先行加工を復元");
+                    L.SetLanguage("ja");Theme.SetDark(false);Application.DoEvents();
+                    Tool(preview,DrawingTool.Crop);int beforeCrop=entry.Drawings.Count;
+                    Drag(preview,DrawingTool.Crop,new PointF(50,50),new PointF(50,50));
+                    Check(entry.Drawings.Count==beforeCrop&&toolbar.Items["ToolCrop"].Text=="トリミング","日本語表示とクリックだけではトリミングしないことを確認");
+                    Drag(preview,DrawingTool.Crop,new PointF(0,0),new PointF(800,480));
+                    Check(entry.Drawings.Count==beforeCrop,"画像全体のトリミングは変更なし");
+                    Drag(preview,DrawingTool.Crop,new PointF(440,300),new PointF(80,80));
+                    var croppedSize=((Bitmap)Field(preview,"image")).Size;
+                    Check(Math.Abs(croppedSize.Width-360)<=2&&Math.Abs(croppedSize.Height-220)<=2,"縮小表示でも逆方向のドラッグで指定範囲を切り出す");
+                    Shot(preview,"crop-result-ja-light");
                     main.Close();
                 }
                 L.SetLanguage("ja");Theme.SetDark(false);Console.WriteLine("PASS count: "+passed);return 0;

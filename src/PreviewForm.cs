@@ -112,7 +112,7 @@ namespace ToruSnap {
             if(target==null||target.FindForm()!=this)return false;
             // Mouse messages over child panels do not reach the form's hit test.
             // Leave buttons, including the always-on-top checkbox, usable.
-            if(target is ButtonBase||target is TextBoxBase||target is UpDownBase||target is ComboBox||target is ToolStrip||target is ToolStripPanel||draftPoints.Count>0||(target==picture&&drawingBar.Visible)) {if(resizeHover) {Cursor.Current=target.Cursor;resizeHover=false;}return false;}
+            if(target is ButtonBase||target is TextBoxBase||target is UpDownBase||target is ComboBox||target is TrackBar||target is ToolStrip||target is ToolStripPanel||draftPoints.Count>0||(target==picture&&drawingBar.Visible)) {if(resizeHover) {Cursor.Current=target.Cursor;resizeHover=false;}return false;}
             long packed=message.LParam.ToInt64();
             Point point=target.PointToScreen(new Point(unchecked((short)(packed&0xffff)),unchecked((short)((packed>>16)&0xffff))));
             int corner=ResizeCorner(point);

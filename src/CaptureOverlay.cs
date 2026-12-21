@@ -18,6 +18,7 @@ namespace ToruSnap {
         int mode, edgeX, edgeY;
         string windowTitle = "";
         internal Bitmap Result;
+        internal Rectangle ConfirmedRegion {get;private set;}
         static readonly Color Accent = Color.FromArgb(88, 235, 198);
         internal CaptureOverlay(Bitmap image, Rectangle bounds, bool windowMode) {
             desktop = image; screen = bounds; pickWindow = windowMode;
@@ -125,7 +126,9 @@ namespace ToruSnap {
         protected override void OnKeyDown(KeyEventArgs e) { if(pickWindow) { if(e.KeyCode == Keys.Escape) Close(); if(e.KeyCode == Keys.Enter) Confirm(); } base.OnKeyDown(e); }
         void Confirm() {
             if (selection.Width < 2 || selection.Height < 2) return;
-            Result = desktop.Clone(selection, System.Drawing.Imaging.PixelFormat.Format32bppArgb); DialogResult = DialogResult.OK; Close();
+            Result = desktop.Clone(selection, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var region=selection;region.Offset(screen.Location);ConfirmedRegion=region;
+            DialogResult = DialogResult.OK; Close();
         }
     }
 }

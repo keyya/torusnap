@@ -11,9 +11,10 @@ namespace ToruSnap {
         Button editButton;
         readonly List<ToolStripButton> toolButtons=new List<ToolStripButton>();
         ToolStripButton undoDrawing,clearDrawing,colorButton;
-        ToolStripLabel widthLabel,textSizeLabel;
+        ToolStripLabel widthLabel,textSizeLabel,effectStrengthLabel;
         NumericUpDown strokeWidth,textSize;
-        ToolStripControlHost textSizeHost;
+        TrackBar effectStrength;
+        ToolStripControlHost strokeWidthHost,textSizeHost,effectStrengthHost;
         DrawingTool drawingTool=DrawingTool.Ellipse;
         Color drawingColor=Color.Red;
         readonly List<PointF> draftPoints=new List<PointF>();
@@ -26,7 +27,7 @@ namespace ToruSnap {
             editButton.Click+=delegate {ToggleDrawing();};
             drawingBar=new ToolStrip {Name="DrawingToolbar",Dock=DockStyle.Top,GripStyle=ToolStripGripStyle.Hidden,AutoSize=false,Height=32,Visible=false,CanOverflow=true,Font=new Font("Yu Gothic UI",9),Padding=new Padding(4,2,4,2)};
             Controls.Add(drawingBar);
-            string[] labels={"赤丸・楕円","四角","矢印","筆","テキスト"};
+            string[] labels={"赤丸・楕円","四角","矢印","筆","テキスト","モザイク","ぼかし","トリミング"};
             for(int i=0;i<labels.Length;i++) {
                 var tool=(DrawingTool)i;var button=new ToolStripButton(L.T(labels[i])) {Name="Tool"+tool,DisplayStyle=ToolStripItemDisplayStyle.Text,Tag=tool,Checked=i==0};
                 button.Click+=delegate {CancelDraft();drawingTool=tool;RefreshDrawingState();};toolButtons.Add(button);drawingBar.Items.Add(button);
@@ -37,13 +38,19 @@ namespace ToruSnap {
             colorButton.Paint+=delegate(object sender,PaintEventArgs e) {using(var brush=new SolidBrush(drawingColor))e.Graphics.FillRectangle(brush,4,colorButton.Height-4,Math.Max(1,colorButton.Width-8),3);};drawingBar.Items.Add(colorButton);
             widthLabel=new ToolStripLabel(L.T("太さ"));drawingBar.Items.Add(widthLabel);
             strokeWidth=new NumericUpDown {Name="StrokeWidth",Minimum=1,Maximum=30,Value=4,Width=50,Font=new Font("Yu Gothic UI",9),AccessibleName=L.T("線の太さ（px）")};
-            strokeWidth.ValueChanged+=delegate {CancelDraft();};drawingBar.Items.Add(new ToolStripControlHost(strokeWidth) {AutoSize=false,Width=50,Height=24});
+            strokeWidth.ValueChanged+=delegate {CancelDraft();};
+            strokeWidthHost=new ToolStripControlHost(strokeWidth) {AutoSize=false,Width=50,Height=24};drawingBar.Items.Add(strokeWidthHost);
             textSizeLabel=new ToolStripLabel(L.T("文字サイズ"));drawingBar.Items.Add(textSizeLabel);
             textSize=new NumericUpDown {Name="TextSize",Minimum=8,Maximum=144,Value=28,Width=54,Font=new Font("Yu Gothic UI",9),AccessibleName=L.T("文字サイズ（px）")};
             textSizeHost=new ToolStripControlHost(textSize) {AutoSize=false,Width=54,Height=24};drawingBar.Items.Add(textSizeHost);
+            effectStrengthLabel=new ToolStripLabel {Name="EffectStrengthLabel"};drawingBar.Items.Add(effectStrengthLabel);
+            effectStrength=new TrackBar {Name="EffectStrength",Minimum=2,Maximum=40,Value=12,SmallChange=1,LargeChange=5,TickStyle=TickStyle.None,AutoSize=false,Size=new Size(110,24),AccessibleName=L.T("加工の強度（px）")};
+            effectStrength.ValueChanged+=delegate {CancelDraft();RefreshEffectStrengthLabel();};
+            effectStrengthHost=new ToolStripControlHost(effectStrength) {AutoSize=false,Width=110,Height=24};drawingBar.Items.Add(effectStrengthHost);
+            RefreshEffectStrengthLabel();
             drawingBar.Items.Add(new ToolStripSeparator());
             undoDrawing=new ToolStripButton(L.T("元に戻す")) {Name="UndoDrawing",DisplayStyle=ToolStripItemDisplayStyle.Text};undoDrawing.Click+=delegate {CancelDraft();if(drawings!=null)drawings.Undo();};drawingBar.Items.Add(undoDrawing);
-            clearDrawing=new ToolStripButton(L.T("描画をクリア")) {Name="ClearDrawing",DisplayStyle=ToolStripItemDisplayStyle.Text};clearDrawing.Click+=delegate {CancelDraft();if(drawings!=null)drawings.Clear();};drawingBar.Items.Add(clearDrawing);
+            clearDrawing=new ToolStripButton(L.T("編集をクリア")) {Name="ClearDrawing",DisplayStyle=ToolStripItemDisplayStyle.Text};clearDrawing.Click+=delegate {CancelDraft();if(drawings!=null)drawings.Clear();};drawingBar.Items.Add(clearDrawing);
             RefreshDrawingState();
         }
         void ToggleDrawing() {
@@ -57,16 +64,23 @@ namespace ToruSnap {
             if(drawingBar==null)return;
             foreach(ToolStripItem item in drawingBar.Items)item.Text=L.T(item.Text);
             strokeWidth.AccessibleName=L.T("線の太さ（px）");textSize.AccessibleName=L.T("文字サイズ（px）");
+            effectStrength.AccessibleName=L.T("加工の強度（px）");RefreshEffectStrengthLabel();
             undoDrawing.ToolTipText=L.T("元に戻す")+" (Ctrl+Z)";
-            clearDrawing.ToolTipText=L.T("すべての書き込みを消します。元に戻すこともできます。");
+            clearDrawing.ToolTipText=L.T("トリミングや描画をすべて解除します。元に戻すこともできます。");
+            toolButtons[(int)DrawingTool.Crop].ToolTipText=L.T("残したい範囲をドラッグして切り出します。");
             editButton.AccessibleDescription=L.T("描画ツールを開く／閉じる");
         }
+        bool EffectTool {get {return drawingTool==DrawingTool.Mosaic||drawingTool==DrawingTool.Blur;}}
+        bool RegionTool {get {return EffectTool||drawingTool==DrawingTool.Crop;}}
+        void RefreshEffectStrengthLabel() {effectStrengthLabel.Text=L.T("強度")+" "+effectStrength.Value+" px";}
         void RefreshDrawingState() {
             if(drawingBar==null)return;
             bool editing=drawingBar.Visible;
             editButton.BackColor=editing?Theme.Pressed:Theme.ButtonFill;
             foreach(var button in toolButtons)button.Checked=(DrawingTool)button.Tag==drawingTool;
             textSizeLabel.Visible=textSizeHost.Visible=drawingTool==DrawingTool.Text;
+            colorButton.Visible=widthLabel.Visible=strokeWidthHost.Visible=!RegionTool;
+            effectStrengthLabel.Visible=effectStrengthHost.Visible=EffectTool;
             undoDrawing.Enabled=drawings!=null&&drawings.CanUndo;clearDrawing.Enabled=drawings!=null&&drawings.Count>0;
             if(picture!=null)picture.Cursor=editing?(drawingTool==DrawingTool.Text?Cursors.IBeam:Cursors.Cross):Cursors.Default;
         }
@@ -90,42 +104,70 @@ namespace ToruSnap {
             float scale=Math.Min((float)viewport.Width/pixels.Width,(float)viewport.Height/pixels.Height);
             return new RectangleF((viewport.Width-pixels.Width*scale)/2,(viewport.Height-pixels.Height*scale)/2,pixels.Width*scale,pixels.Height*scale);
         }
-        internal static PointF ToImagePoint(Point point,RectangleF bounds,Size pixels) {
-            return new PointF(Math.Max(0,Math.Min(pixels.Width-1,(point.X-bounds.X)*pixels.Width/bounds.Width)),Math.Max(0,Math.Min(pixels.Height-1,(point.Y-bounds.Y)*pixels.Height/bounds.Height)));
+        internal static PointF ToImagePoint(Point point,RectangleF bounds,Size pixels,bool includeEdge=false) {
+            int inset=includeEdge?0:1;
+            return new PointF(Math.Max(0,Math.Min(pixels.Width-inset,(point.X-bounds.X)*pixels.Width/bounds.Width)),Math.Max(0,Math.Min(pixels.Height-inset,(point.Y-bounds.Y)*pixels.Height/bounds.Height)));
         }
         RectangleF CurrentImageBounds() {return ImageBounds(picture.ClientSize,image.Size,actualPixels);}
         void DrawingMouseDown(object sender,MouseEventArgs e) {
             if(!drawingBar.Visible||image==null||e.Button!=MouseButtons.Left)return;
             RectangleF bounds=CurrentImageBounds();if(!bounds.Contains(e.Location))return;
-            var point=ToImagePoint(e.Location,bounds,image.Size);
+            var point=ToImagePoint(e.Location,bounds,image.Size,RegionTool);
             if(drawingTool==DrawingTool.Text) {AddText(point);return;}
             CancelDraft();draftPoints.Add(point);if(drawingTool!=DrawingTool.Pen)draftPoints.Add(point);
             picture.Capture=true;picture.Invalidate();
         }
         void DrawingMouseMove(object sender,MouseEventArgs e) {
             if(draftPoints.Count==0)return;
-            var point=ToImagePoint(e.Location,CurrentImageBounds(),image.Size);
+            var point=ToImagePoint(e.Location,CurrentImageBounds(),image.Size,RegionTool);
             if(drawingTool==DrawingTool.Pen) {var last=draftPoints[draftPoints.Count-1];if(Math.Abs(last.X-point.X)+Math.Abs(last.Y-point.Y)>=0.5f)draftPoints.Add(point);}
             else draftPoints[draftPoints.Count-1]=point;
             picture.Invalidate();
         }
         void DrawingMouseUp(object sender,MouseEventArgs e) {if(e.Button==MouseButtons.Left&&draftPoints.Count>0) {DrawingMouseMove(sender,e);FinishDraft();}}
-        DrawingMark Draft() {return new DrawingMark(drawingTool,drawingColor,(float)strokeWidth.Value,draftPoints.ToArray());}
+        DrawingMark Draft() {return new DrawingMark(drawingTool,drawingColor,(float)strokeWidth.Value,draftPoints.ToArray(),effectStrength:effectStrength.Value);}
         void FinishDraft() {
             if(draftPoints.Count==0)return;
             var first=draftPoints[0];var last=draftPoints[draftPoints.Count-1];
             bool valid=drawingTool==DrawingTool.Pen||drawingTool==DrawingTool.Arrow?(drawingTool==DrawingTool.Pen||Math.Abs(first.X-last.X)+Math.Abs(first.Y-last.Y)>1):Math.Abs(first.X-last.X)>1&&Math.Abs(first.Y-last.Y)>1;
-            var mark=valid?Draft():null;CancelDraft();if(mark!=null&&drawings!=null)drawings.Add(mark);
+            var mark=valid?Draft():null;
+            if(drawingTool==DrawingTool.Crop) {
+                var draft=Draft();var crop=draft.CropBounds(image.Size);
+                mark=crop.Width>0&&crop.Height>0&&crop.Size!=image.Size?draft:null;
+            }
+            CancelDraft();if(mark!=null&&drawings!=null)drawings.Add(mark);
         }
         void CancelDraft() {draftPoints.Clear();if(picture!=null) {picture.Capture=false;picture.Invalidate();}}
         void PaintDraft(object sender,PaintEventArgs e) {
             if(image==null||draftPoints.Count==0)return;
             var bounds=CurrentImageBounds();var state=e.Graphics.Save();
-            try {e.Graphics.SetClip(bounds);e.Graphics.TranslateTransform(bounds.X,bounds.Y);e.Graphics.ScaleTransform(bounds.Width/image.Width,bounds.Height/image.Height);e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;Draft().Paint(e.Graphics);}finally {e.Graphics.Restore(state);}
+            try {
+                e.Graphics.SetClip(bounds);
+                var draft=Draft();
+                if(RegionTool) {
+                    var area=draft.Bounds;
+                    float xScale=bounds.Width/image.Width,yScale=bounds.Height/image.Height;
+                    var selection=new RectangleF(bounds.X+area.X*xScale,bounds.Y+area.Y*yScale,area.Width*xScale,area.Height*yScale);
+                    if(drawingTool==DrawingTool.Crop)using(var shade=new Region(bounds))using(var brush=new SolidBrush(Color.FromArgb(135,Color.Black))) {
+                        shade.Exclude(selection);e.Graphics.FillRegion(brush,shade);
+                    }
+                    using(var outline=new Pen(Color.Black,2))using(var dash=new Pen(Color.White,1)) {
+                        dash.DashStyle=DashStyle.Dash;
+                        e.Graphics.DrawRectangle(outline,selection.X,selection.Y,selection.Width,selection.Height);
+                        e.Graphics.DrawRectangle(dash,selection.X,selection.Y,selection.Width,selection.Height);
+                    }
+                }else {
+                    e.Graphics.TranslateTransform(bounds.X,bounds.Y);e.Graphics.ScaleTransform(bounds.Width/image.Width,bounds.Height/image.Height);
+                    e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;draft.Paint(e.Graphics);
+                }
+            }finally {e.Graphics.Restore(state);}
         }
         void DrawingsChanged() {
             if(sourceImage==null)return;
-            var next=drawings.Render(sourceImage);picture.Image=next;var previous=image;image=next;if(previous!=null)previous.Dispose();
+            var next=drawings.Render(sourceImage);picture.Image=next;var previous=image;image=next;
+            bool resized=previous!=null&&previous.Size!=next.Size;
+            if(previous!=null)previous.Dispose();
+            if(resized) {LayoutImage();FitWindow(actualPixels);}
             previewMessage=displayedEntry!=null&&displayedEntry.IsSaved?"保存済み":"未保存";
             RefreshLanguage();RefreshDrawingState();picture.Invalidate();
             if(displayedEntry!=null&&ImageEdited!=null)ImageEdited(displayedEntry);

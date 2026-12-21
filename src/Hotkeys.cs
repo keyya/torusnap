@@ -16,8 +16,8 @@ namespace ToruSnap {
         [DataMember] public int Modifiers=6;
         [OnDeserializing]void Defaults(StreamingContext context) {Enabled=true;Modifiers=6;}
         internal static readonly KeyChoice[] KeyChoices=BuildKeys();
-        internal static HotkeyBinding Default(int kind) {return new HotkeyBinding {Key=(int)Keys.D1+kind,Modifiers=6};}
-        internal static string ActionName(int kind) {return kind==0?L.T("範囲を選択"):kind==1?L.T("全画面"):L.T("ウィンドウ");}
+        internal static HotkeyBinding Default(int kind) {return new HotkeyBinding {Key=(int)Keys.D1+kind,Modifiers=6,Enabled=kind!=3};}
+        internal static string ActionName(int kind) {return kind==0?L.T("範囲を選択"):kind==1?L.T("全画面"):kind==2?L.T("ウィンドウ"):L.T("前回の範囲");}
         internal static bool AllowedKey(int key) {return Array.Exists(KeyChoices,delegate(KeyChoice choice) {return choice.Code==key;});}
         internal void Normalize(int kind) {if(!AllowedKey(Key))Key=Default(kind).Key;if((Modifiers&~15)!=0)Modifiers=6;}
         internal uint RegistrationModifiers {get {return (uint)Modifiers|0x4000;}}

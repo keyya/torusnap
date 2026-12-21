@@ -4,19 +4,37 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 
 namespace ToruSnap {
-    internal enum DrawingTool { Ellipse, Rectangle, Arrow, Pen, Text }
-    // Immutable marks use original image coordinates, so zooming never changes their position.
+    internal enum DrawingTool { Ellipse, Rectangle, Arrow, Pen, Text, Mosaic, Blur, Crop }
+    // Each immutable edit uses pixel coordinates of the image at that step, independent of zoom.
     internal sealed class DrawingMark {
         internal readonly DrawingTool Tool;
         internal readonly Color Color;
         internal readonly float Width,TextSize;
+        internal readonly int EffectStrength;
         readonly PointF[] points;
         readonly string text;
-        internal DrawingMark(DrawingTool tool,Color color,float width,PointF[] points,string text=null,float textSize=28) {
+        internal DrawingMark(DrawingTool tool,Color color,float width,PointF[] points,string text=null,float textSize=28,int effectStrength=12) {
             if(points==null||points.Length==0)throw new ArgumentException("points");
             Tool=tool;Color=color;Width=Math.Max(1,width);this.points=(PointF[])points.Clone();this.text=text??"";TextSize=Math.Max(8,textSize);
+            EffectStrength=Math.Max(2,Math.Min(40,effectStrength));
+        }
+        internal bool IsPixelEffect {get {return Tool==DrawingTool.Mosaic||Tool==DrawingTool.Blur;}}
+        internal Rectangle CropBounds(Size size) {
+            var bounds=Bounds;
+            var pixels=Rectangle.FromLTRB((int)Math.Round(bounds.Left),(int)Math.Round(bounds.Top),(int)Math.Round(bounds.Right),(int)Math.Round(bounds.Bottom));
+            return Rectangle.Intersect(new Rectangle(Point.Empty,size),pixels);
+        }
+        internal RectangleF Bounds {
+            get {
+                var a=points[0];var b=points[points.Length-1];
+                return RectangleF.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));
+            }
+        }
+        internal void ApplyEffect(Bitmap bitmap) {
+            ImageRegionEffect.Apply(bitmap,Bounds,EffectStrength,Tool);
         }
         internal void Paint(Graphics g) {
+            if(IsPixelEffect||Tool==DrawingTool.Crop)return;
             var a=points[0];var b=points[points.Length-1];
             using(var brush=new SolidBrush(Color))using(var pen=new Pen(Color,Width)) {
                 pen.StartCap=LineCap.Round;pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
@@ -57,13 +75,28 @@ namespace ToruSnap {
         internal void Add(DrawingMark mark) {if(mark==null)throw new ArgumentNullException("mark");Remember();marks.Add(mark);Notify();}
         internal void Undo() {if(!CanUndo)return;var previous=undo[undo.Count-1];undo.RemoveAt(undo.Count-1);marks.Clear();marks.AddRange(previous);Notify();}
         internal void Clear() {if(marks.Count==0)return;Remember();marks.Clear();Notify();}
-        internal void Paint(Graphics graphics) {
-            var state=graphics.Save();
-            try {graphics.SmoothingMode=SmoothingMode.AntiAlias;foreach(var mark in marks)mark.Paint(graphics);}finally {graphics.Restore(state);}
+        internal Size RenderedSize(Size original) {
+            foreach(var mark in marks)if(mark.Tool==DrawingTool.Crop) {
+                var crop=mark.CropBounds(original);
+                if(crop.Width>0&&crop.Height>0)original=crop.Size;
+            }
+            return original;
         }
         internal Bitmap Render(Bitmap original) {
             var result=(Bitmap)original.Clone();
-            try {using(var g=Graphics.FromImage(result))Paint(g);return result;}catch {result.Dispose();throw;}
+            try {
+                // Effects operate on the image including earlier marks. Later marks are drawn on top.
+                foreach(var mark in marks) {
+                    if(mark.Tool==DrawingTool.Crop) {
+                        var crop=mark.CropBounds(result.Size);
+                        if(crop.Width==0||crop.Height==0)continue;
+                        var cropped=result.Clone(crop,result.PixelFormat);
+                        result.Dispose();result=cropped;
+                    }else if(mark.IsPixelEffect)mark.ApplyEffect(result);
+                    else using(var g=Graphics.FromImage(result)) {g.SmoothingMode=SmoothingMode.AntiAlias;mark.Paint(g);}
+                }
+                return result;
+            }catch {result.Dispose();throw;}
         }
     }
 }

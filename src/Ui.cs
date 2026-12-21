@@ -37,7 +37,7 @@ namespace ToruSnap {
         Label qualityValue,qualityHint;
         readonly DateTime exampleTime=DateTime.Now;
         readonly Func<Settings,string> checkShortcuts;
-        readonly HotkeyEditor[] shortcutEditors=new HotkeyEditor[3];
+        readonly HotkeyEditor[] shortcutEditors=new HotkeyEditor[4];
         TabControl tabs;
         TabPage shortcutTab;
         Label shortcutHint;
@@ -101,12 +101,12 @@ namespace ToruSnap {
             hotkeys.Location=new Point(24,60);shortcutTab.Controls.Add(hotkeys);
             shortcutTab.Controls.Add(Theme.Label(L.T("修飾キーは複数選択できます（例：Ctrl＋Alt＋Shift）。"),24,94,480,28,9,Theme.Muted));
             var bindings=settings.GetHotkeys();
-            for(int i=0;i<3;i++) {
+            for(int i=0;i<shortcutEditors.Length;i++) {
                 shortcutEditors[i]=new HotkeyEditor(i,bindings[i]) {Location=new Point(24,128+i*132)};
                 shortcutEditors[i].Changed+=delegate {UpdateShortcutState();};shortcutTab.Controls.Add(shortcutEditors[i]);
             }
-            shortcutHint=Theme.Label("",24,530,480,60,9,Theme.Muted);shortcutTab.Controls.Add(shortcutHint);
-            var defaults=Theme.Button(L.T("初期設定に戻す"),24,600,165,34);defaults.Click+=delegate {for(int i=0;i<3;i++)shortcutEditors[i].SetBinding(HotkeyBinding.Default(i));hotkeys.Checked=true;UpdateShortcutState();};shortcutTab.Controls.Add(defaults);
+            shortcutHint=Theme.Label("",24,662,480,60,9,Theme.Muted);shortcutTab.Controls.Add(shortcutHint);
+            var defaults=Theme.Button(L.T("初期設定に戻す"),24,732,165,34);defaults.Click+=delegate {for(int i=0;i<shortcutEditors.Length;i++)shortcutEditors[i].SetBinding(HotkeyBinding.Default(i));hotkeys.Checked=true;UpdateShortcutState();};shortcutTab.Controls.Add(defaults);
             hotkeys.CheckedChanged+=delegate {UpdateShortcutState();};UpdateShortcutState();
             var appearance=new TabPage(L.T("表示・起動")) {BackColor=Theme.Paper,AutoScroll=true};tabs.TabPages.Add(appearance);
             appearance.Controls.Add(Theme.Label(L.T("表示と起動"),24,16,460,32,17,Theme.Ink));
@@ -133,7 +133,7 @@ namespace ToruSnap {
             historyTab.Controls.Add(Theme.Label("上限を超えると古い画像から履歴から外れます。\n保持枚数を減らした場合も同様です。\n履歴はアプリ終了時に消えます。保存済みファイルは残ります。",24,178,480,90,9,Theme.Muted));
             historyTab.Controls.Add(Theme.Label("画像が大きいほどメモリ使用量が増えます。",24,290,480,28,9,Theme.Muted));
         }
-        void CopyShortcutSettings(Settings value) {value.Hotkeys=hotkeys.Checked;value.RegionHotkey=shortcutEditors[0].Value;value.FullscreenHotkey=shortcutEditors[1].Value;value.WindowHotkey=shortcutEditors[2].Value;}
+        void CopyShortcutSettings(Settings value) {value.Hotkeys=hotkeys.Checked;value.RegionHotkey=shortcutEditors[0].Value;value.FullscreenHotkey=shortcutEditors[1].Value;value.WindowHotkey=shortcutEditors[2].Value;value.RepeatRegionHotkey=shortcutEditors[3].Value;}
         void UpdateShortcutState() {
             foreach(var editor in shortcutEditors)if(editor!=null)editor.SetGlobalEnabled(hotkeys.Checked);
             if(shortcutHint==null)return;
@@ -169,6 +169,7 @@ namespace ToruSnap {
                 next.Language=language.SelectedIndex==1?"en":"ja";
                 next.DarkMode=darkMode.Checked;next.StartWithWindows=startup.Checked;
                 CopyShortcutSettings(next);
+                next.LastRegion=settings.LastRegion;
                 error=HotkeyRegistration.Validate(next);if(error==null&&checkShortcuts!=null)error=checkShortcuts(next);
                 if(error!=null) {tabs.SelectedTab=shortcutTab;shortcutHint.ForeColor=Theme.Error;shortcutHint.Text=error;MessageBox.Show(this,error,L.T("ショートカットを確認してください"),MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
                 StartupManager.SaveSettings(settings,next,Settings.FilePath);
@@ -179,7 +180,7 @@ namespace ToruSnap {
                 settings.FilenamePrefix=next.FilenamePrefix;settings.FilenameDate=next.FilenameDate;settings.FilenameTime=next.FilenameTime;settings.FilenameStyle=next.FilenameStyle;
                 settings.FilenameDateTimeFormat=next.FilenameDateTimeFormat;
                 settings.ImageQuality=next.ImageQuality;
-                settings.RegionHotkey=next.RegionHotkey;settings.FullscreenHotkey=next.FullscreenHotkey;settings.WindowHotkey=next.WindowHotkey;
+                settings.RegionHotkey=next.RegionHotkey;settings.FullscreenHotkey=next.FullscreenHotkey;settings.WindowHotkey=next.WindowHotkey;settings.RepeatRegionHotkey=next.RepeatRegionHotkey;
                 settings.DarkMode=next.DarkMode;settings.StartWithWindows=next.StartWithWindows;themeCommitted=true;
                 settings.Language=next.Language;L.SetLanguage(settings.Language);
                 DialogResult=DialogResult.OK;Close();

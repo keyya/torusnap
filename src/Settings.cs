@@ -25,6 +25,8 @@ namespace ToruSnap {
         [DataMember] public HotkeyBinding RegionHotkey=HotkeyBinding.Default(0);
         [DataMember] public HotkeyBinding FullscreenHotkey=HotkeyBinding.Default(1);
         [DataMember] public HotkeyBinding WindowHotkey=HotkeyBinding.Default(2);
+        [DataMember] public HotkeyBinding RepeatRegionHotkey=HotkeyBinding.Default(3);
+        [DataMember] public Rectangle LastRegion;
         [DataMember] public string FilenamePrefix = "Screenshot";
         [DataMember] public bool FilenameDate = true;
         [DataMember] public bool FilenameTime = true;
@@ -32,7 +34,7 @@ namespace ToruSnap {
         [DataMember] public string FilenameDateTimeFormat;
         [OnDeserializing] void SetFilenameDefaults(StreamingContext context) {
             FilenamePrefix="Screenshot";FilenameDate=true;FilenameTime=true;FilenameStyle="Milliseconds";ImageQuality=100;ShowPreview=true;Language="ja";HistoryLimit=CaptureHistory.DefaultLimit;
-            RegionHotkey=HotkeyBinding.Default(0);FullscreenHotkey=HotkeyBinding.Default(1);WindowHotkey=HotkeyBinding.Default(2);
+            RegionHotkey=HotkeyBinding.Default(0);FullscreenHotkey=HotkeyBinding.Default(1);WindowHotkey=HotkeyBinding.Default(2);RepeatRegionHotkey=HotkeyBinding.Default(3);
         }
         internal static bool Portable { get { return File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "portable.txt")); } }
         internal static string FilePath { get { return Path.Combine(Portable ? AppDomain.CurrentDomain.BaseDirectory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ToruSnap"), "settings.json"); } }
@@ -52,6 +54,7 @@ namespace ToruSnap {
             ImageQuality=Math.Max(1,Math.Min(100,ImageQuality));
             Delay = Math.Max(0, Math.Min(10, Delay));
             if(RegionHotkey==null)RegionHotkey=HotkeyBinding.Default(0);if(FullscreenHotkey==null)FullscreenHotkey=HotkeyBinding.Default(1);if(WindowHotkey==null)WindowHotkey=HotkeyBinding.Default(2);
+            if(RepeatRegionHotkey==null)RepeatRegionHotkey=HotkeyBinding.Default(3);
             var hotkeys=GetHotkeys();for(int i=0;i<hotkeys.Length;i++)hotkeys[i].Normalize(i);
             if(FilenamePrefix==null)FilenamePrefix="Screenshot";
             foreach(char invalid in Path.GetInvalidFileNameChars())FilenamePrefix=FilenamePrefix.Replace(invalid,'_');
@@ -60,7 +63,7 @@ namespace ToruSnap {
             if(FilenameDateTimeFormat==null)FilenameDateTimeFormat=GetTimestampFormat();
             if((FilenameDate||FilenameTime)&&Capture.TimestampFormatError(FilenameDateTimeFormat)!=null)FilenameDateTimeFormat="yyyy-MM-dd_HH-mm-ss-fff";
         }
-        internal HotkeyBinding[] GetHotkeys() {return new[]{RegionHotkey,FullscreenHotkey,WindowHotkey};}
+        internal HotkeyBinding[] GetHotkeys() {return new[]{RegionHotkey,FullscreenHotkey,WindowHotkey,RepeatRegionHotkey};}
         internal string GetTimestampFormat() {
             if(FilenameDateTimeFormat!=null)return FilenameDateTimeFormat;
             string date="yyyy-MM-dd",time="HH-mm-ss";
@@ -114,6 +117,10 @@ namespace ToruSnap {
             return stem+ImageWriter.Extension(settings.Format);
         }
         internal static Rectangle Between(Point start, Point end) { return Rectangle.FromLTRB(Math.Min(start.X,end.X), Math.Min(start.Y,end.Y), Math.Max(start.X,end.X), Math.Max(start.Y,end.Y)); }
+        internal static bool ValidRegion(Rectangle region,Rectangle bounds) {
+            return region.Width>=2&&region.Height>=2&&region.Left>=bounds.Left&&region.Top>=bounds.Top&&
+                (long)region.X+region.Width<=(long)bounds.X+bounds.Width&&(long)region.Y+region.Height<=(long)bounds.Y+bounds.Height;
+        }
         internal static Bitmap Desktop(Rectangle bounds,bool includeCursor=false) {
             var bitmap = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             try {
