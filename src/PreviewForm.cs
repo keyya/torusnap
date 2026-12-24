@@ -52,7 +52,7 @@ namespace ToruSnap {
                 if(e.Control&&e.KeyCode==Keys.C) {CopyImage();e.SuppressKeyPress=true;}
                 if(e.Control&&e.KeyCode==Keys.S) {SaveAs();e.SuppressKeyPress=true;}
                 if(e.Control&&e.KeyCode==Keys.Z&&drawings!=null) {CancelDraft();drawings.Undo();e.SuppressKeyPress=true;}
-                if(e.KeyCode==Keys.Escape) {if(draftPoints.Count>0)CancelDraft();else Close();e.SuppressKeyPress=true;}
+                if(e.KeyCode==Keys.Escape) {if(ocrSelecting)StopOcrSelection();else if(draftPoints.Count>0)CancelDraft();else Close();e.SuppressKeyPress=true;}
             };
             FormClosing+=delegate {CancelDraft();};
             Application.AddMessageFilter(this);
@@ -148,7 +148,7 @@ namespace ToruSnap {
             }finally {historyPicker.EndUpdate();refreshingHistory=false;}
         }
         internal void Display(Bitmap bitmap,string path,string message,Settings settings=null,DateTime? timestamp=null,CaptureEntry entry=null) {
-            CancelDraft();if(drawings!=null)drawings.Changed-=DrawingsChanged;
+            StopOcrSelection();CancelDraft();if(drawings!=null)drawings.Changed-=DrawingsChanged;
             picture.Image=null;if(sourceImage!=null)sourceImage.Dispose();sourceImage=(Bitmap)bitmap.Clone();
             drawings=entry==null?new AnnotationDocument():entry.Drawings;drawings.Changed+=DrawingsChanged;
             if(image!=null)image.Dispose();image=drawings.Render(sourceImage);picture.Image=image;

@@ -30,7 +30,7 @@ namespace ToruSnap {
             string[] labels={"赤丸・楕円","四角","矢印","筆","テキスト","モザイク","ぼかし","トリミング"};
             for(int i=0;i<labels.Length;i++) {
                 var tool=(DrawingTool)i;var button=new ToolStripButton(L.T(labels[i])) {Name="Tool"+tool,DisplayStyle=ToolStripItemDisplayStyle.Text,Tag=tool,Checked=i==0};
-                button.Click+=delegate {CancelDraft();drawingTool=tool;RefreshDrawingState();};toolButtons.Add(button);drawingBar.Items.Add(button);
+                button.Click+=delegate {ocrSelecting=false;CancelDraft();drawingTool=tool;RefreshDrawingState();};toolButtons.Add(button);drawingBar.Items.Add(button);
             }
             drawingBar.Items.Add(new ToolStripSeparator());
             colorButton=new ToolStripButton(L.T("色")) {Name="DrawingColor",DisplayStyle=ToolStripItemDisplayStyle.Text};
@@ -51,18 +51,29 @@ namespace ToruSnap {
             drawingBar.Items.Add(new ToolStripSeparator());
             undoDrawing=new ToolStripButton(L.T("元に戻す")) {Name="UndoDrawing",DisplayStyle=ToolStripItemDisplayStyle.Text};undoDrawing.Click+=delegate {CancelDraft();if(drawings!=null)drawings.Undo();};drawingBar.Items.Add(undoDrawing);
             clearDrawing=new ToolStripButton(L.T("編集をクリア")) {Name="ClearDrawing",DisplayStyle=ToolStripItemDisplayStyle.Text};clearDrawing.Click+=delegate {CancelDraft();if(drawings!=null)drawings.Clear();};drawingBar.Items.Add(clearDrawing);
+            drawingBar.Items.Add(new ToolStripSeparator());InitializeOcr();
             RefreshDrawingState();
         }
         void ToggleDrawing() {
-            CancelDraft();bool show=!drawingBar.Visible;int height=drawingBar.Height;
+            ocrSelecting=false;CancelDraft();bool show=!drawingBar.Visible;int height=drawingBar.Height;
             // Preserve the image viewport when adding or removing the compact tool row.
             MinimumSize=Size.Empty;drawingBar.Visible=show;Height+=show?height:-height;
             PerformLayout();RefreshDrawingState();FitWindow(false);
         }
-        protected override void RefreshTheme() {base.RefreshTheme();if(actionBar!=null)Theme.ApplyMenu(actionBar);if(drawingBar!=null) {Theme.ApplyMenu(drawingBar);RefreshDrawingState();}}
+        protected override void RefreshTheme() {
+            base.RefreshTheme();
+            if(actionBar!=null)Theme.ApplyMenu(actionBar);
+            if(drawingBar!=null) {
+                Theme.ApplyMenu(drawingBar);
+                if(ocrButton!=null)Theme.ApplyMenu(ocrButton.DropDown);
+                RefreshDrawingState();
+            }
+        }
         void RefreshDrawingLanguage() {
             if(drawingBar==null)return;
             foreach(ToolStripItem item in drawingBar.Items)item.Text=L.T(item.Text);
+            foreach(ToolStripItem item in ocrButton.DropDownItems)item.Text=L.T(item.Text);
+            ocrButton.ToolTipText=L.T(ocrSelecting?"読み取る範囲をドラッグします。Escでキャンセルできます。":"画像から文字を読み取ります。");
             strokeWidth.AccessibleName=L.T("線の太さ（px）");textSize.AccessibleName=L.T("文字サイズ（px）");
             effectStrength.AccessibleName=L.T("加工の強度（px）");RefreshEffectStrengthLabel();
             undoDrawing.ToolTipText=L.T("元に戻す")+" (Ctrl+Z)";
@@ -70,19 +81,21 @@ namespace ToruSnap {
             toolButtons[(int)DrawingTool.Crop].ToolTipText=L.T("残したい範囲をドラッグして切り出します。");
             editButton.AccessibleDescription=L.T("描画ツールを開く／閉じる");
         }
-        bool EffectTool {get {return drawingTool==DrawingTool.Mosaic||drawingTool==DrawingTool.Blur;}}
-        bool RegionTool {get {return EffectTool||drawingTool==DrawingTool.Crop;}}
+        bool EffectTool {get {return !ocrSelecting&&(drawingTool==DrawingTool.Mosaic||drawingTool==DrawingTool.Blur);}}
+        bool RegionTool {get {return ocrSelecting||EffectTool||drawingTool==DrawingTool.Crop;}}
         void RefreshEffectStrengthLabel() {effectStrengthLabel.Text=L.T("強度")+" "+effectStrength.Value+" px";}
         void RefreshDrawingState() {
             if(drawingBar==null)return;
             bool editing=drawingBar.Visible;
             editButton.BackColor=editing?Theme.Pressed:Theme.ButtonFill;
-            foreach(var button in toolButtons)button.Checked=(DrawingTool)button.Tag==drawingTool;
-            textSizeLabel.Visible=textSizeHost.Visible=drawingTool==DrawingTool.Text;
+            foreach(var button in toolButtons)button.Checked=!ocrSelecting&&(DrawingTool)button.Tag==drawingTool;
+            textSizeLabel.Visible=textSizeHost.Visible=!ocrSelecting&&drawingTool==DrawingTool.Text;
             colorButton.Visible=widthLabel.Visible=strokeWidthHost.Visible=!RegionTool;
             effectStrengthLabel.Visible=effectStrengthHost.Visible=EffectTool;
             undoDrawing.Enabled=drawings!=null&&drawings.CanUndo;clearDrawing.Enabled=drawings!=null&&drawings.Count>0;
-            if(picture!=null)picture.Cursor=editing?(drawingTool==DrawingTool.Text?Cursors.IBeam:Cursors.Cross):Cursors.Default;
+            ocrButton.BackColor=ocrSelecting?Theme.Pressed:Theme.Surface;
+            ocrButton.ToolTipText=L.T(ocrSelecting?"読み取る範囲をドラッグします。Escでキャンセルできます。":"画像から文字を読み取ります。");
+            if(picture!=null)picture.Cursor=editing?(!ocrSelecting&&drawingTool==DrawingTool.Text?Cursors.IBeam:Cursors.Cross):Cursors.Default;
         }
         DialogResult ShowEditingDialog(CommonDialog dialog) {
             if(EditorAvailable!=null&&!EditorAvailable())return DialogResult.Cancel;
@@ -113,21 +126,26 @@ namespace ToruSnap {
             if(!drawingBar.Visible||image==null||e.Button!=MouseButtons.Left)return;
             RectangleF bounds=CurrentImageBounds();if(!bounds.Contains(e.Location))return;
             var point=ToImagePoint(e.Location,bounds,image.Size,RegionTool);
-            if(drawingTool==DrawingTool.Text) {AddText(point);return;}
-            CancelDraft();draftPoints.Add(point);if(drawingTool!=DrawingTool.Pen)draftPoints.Add(point);
+            if(!ocrSelecting&&drawingTool==DrawingTool.Text) {AddText(point);return;}
+            CancelDraft();draftPoints.Add(point);if(ocrSelecting||drawingTool!=DrawingTool.Pen)draftPoints.Add(point);
             picture.Capture=true;picture.Invalidate();
         }
         void DrawingMouseMove(object sender,MouseEventArgs e) {
             if(draftPoints.Count==0)return;
             var point=ToImagePoint(e.Location,CurrentImageBounds(),image.Size,RegionTool);
-            if(drawingTool==DrawingTool.Pen) {var last=draftPoints[draftPoints.Count-1];if(Math.Abs(last.X-point.X)+Math.Abs(last.Y-point.Y)>=0.5f)draftPoints.Add(point);}
+            if(!ocrSelecting&&drawingTool==DrawingTool.Pen) {var last=draftPoints[draftPoints.Count-1];if(Math.Abs(last.X-point.X)+Math.Abs(last.Y-point.Y)>=0.5f)draftPoints.Add(point);}
             else draftPoints[draftPoints.Count-1]=point;
             picture.Invalidate();
         }
-        void DrawingMouseUp(object sender,MouseEventArgs e) {if(e.Button==MouseButtons.Left&&draftPoints.Count>0) {DrawingMouseMove(sender,e);FinishDraft();}}
+        void DrawingMouseUp(object sender,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left||draftPoints.Count==0)return;
+            DrawingMouseMove(sender,e);
+            if(ocrSelecting)ReadOcrSelection();else FinishDraft();
+        }
         DrawingMark Draft() {return new DrawingMark(drawingTool,drawingColor,(float)strokeWidth.Value,draftPoints.ToArray(),effectStrength:effectStrength.Value);}
         void FinishDraft() {
             if(draftPoints.Count==0)return;
+            if(ocrSelecting) {StopOcrSelection();return;}
             var first=draftPoints[0];var last=draftPoints[draftPoints.Count-1];
             bool valid=drawingTool==DrawingTool.Pen||drawingTool==DrawingTool.Arrow?(drawingTool==DrawingTool.Pen||Math.Abs(first.X-last.X)+Math.Abs(first.Y-last.Y)>1):Math.Abs(first.X-last.X)>1&&Math.Abs(first.Y-last.Y)>1;
             var mark=valid?Draft():null;
@@ -148,7 +166,7 @@ namespace ToruSnap {
                     var area=draft.Bounds;
                     float xScale=bounds.Width/image.Width,yScale=bounds.Height/image.Height;
                     var selection=new RectangleF(bounds.X+area.X*xScale,bounds.Y+area.Y*yScale,area.Width*xScale,area.Height*yScale);
-                    if(drawingTool==DrawingTool.Crop)using(var shade=new Region(bounds))using(var brush=new SolidBrush(Color.FromArgb(135,Color.Black))) {
+                    if(ocrSelecting||drawingTool==DrawingTool.Crop)using(var shade=new Region(bounds))using(var brush=new SolidBrush(Color.FromArgb(135,Color.Black))) {
                         shade.Exclude(selection);e.Graphics.FillRegion(brush,shade);
                     }
                     using(var outline=new Pen(Color.Black,2))using(var dash=new Pen(Color.White,1)) {
