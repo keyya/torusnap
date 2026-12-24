@@ -17,6 +17,29 @@ namespace ToruSnap {
             foreach(Control child in parent.Controls) {yield return child;foreach(Control item in Controls(child))yield return item;}
         }
         static bool HasText(Control parent,string text) {foreach(Control child in Controls(parent))if(child.Text==text)return true;return false;}
+        static void CheckLicenseDialog(AboutForm about,bool english,bool thirdParty) {
+            var button=(Button)about.Controls.Find(thirdParty?"ThirdPartyNoticesButton":"TermsButton",true)[0];
+            string title=thirdParty?(english?"Third-party licenses":"第三者ライセンス"):(english?"Terms of Use":"利用条件");
+            Check(button.Text==title&&button.Visible&&button.Enabled,title+" のボタンを表示");
+            Exception error=null;bool opened=false;
+            using(var timer=new Timer {Interval=60}) {
+                timer.Tick+=delegate {
+                    LicenseTextForm dialog=null;
+                    foreach(Form form in Application.OpenForms)if(form is LicenseTextForm) {dialog=(LicenseTextForm)form;break;}
+                    if(dialog==null)return;
+                    timer.Stop();opened=true;
+                    try {
+                        var box=(TextBox)dialog.Controls.Find(thirdParty?"ThirdPartyText":"TermsText",true)[0];
+                        string expected=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,thirdParty?ThirdPartyNotices.FileName:"LICENSE.txt"));
+                        Check(dialog.Text==title&&box.ReadOnly&&box.Text.Replace("\r\n","\n")==expected.Replace("\r\n","\n"),title+" の内蔵全文を読み取り専用で表示");
+                        Check(box.ForeColor==Theme.Ink&&box.BackColor==Theme.Field,title+" を選択中のテーマで表示");
+                    }catch(Exception ex) {error=ex;}finally {dialog.Close();}
+                };
+                timer.Start();button.PerformClick();
+            }
+            if(error!=null)throw error;
+            Check(opened&&about.Visible,title+" を閉じてバージョン情報に戻る");
+        }
         static void Screenshot(Form form,string name) {
             Application.DoEvents();using(var bitmap=new Bitmap(form.Width,form.Height)) {form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,bitmap.Size));bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));}
         }
@@ -38,6 +61,8 @@ namespace ToruSnap {
                         var link=(LinkLabel)dialog.Controls.Find("RepositoryLink",true)[0];
                         Check(link.Visible&&(string)link.Links[0].LinkData=="https://github.com/keyya/torusnap"&&link.LinkColor==Theme.Accent&&link.VisitedLinkColor==Theme.Accent,"バージョン情報にToruSnapのGitHubリンクを読みやすい色で表示");
                         Screenshot(dialog,fromTray?"about-en-dark":"about-ja-light");
+                        CheckLicenseDialog(dialog,fromTray,false);
+                        CheckLicenseDialog(dialog,fromTray,true);
                         ((Button)dialog.AcceptButton).PerformClick();
                     }catch(Exception ex) {failure=ex;dialog.Close();}
                 };

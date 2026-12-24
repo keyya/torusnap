@@ -16,6 +16,7 @@ namespace ToruSnap {
             // The original mutex still prevents simultaneous use of the old and renamed builds.
             using(var mutex=new Mutex(true,"Local\\Screenlet.Desktop.v1",out created)) {
                 if(!created) {MessageBox.Show(L.T("ToruSnap はすでに起動しています。タスクトレイから開いてください。"),"ToruSnap");return;}
+                ThirdPartyNotices.RefreshLegacyCopy(AppDomain.CurrentDomain.BaseDirectory);
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
                 if(loadError!=null)MessageBox.Show(L.T("設定を読み込めなかったため、初期設定で起動します。\n")+loadError,"ToruSnap");
                 if(settings.StartWithWindows) {

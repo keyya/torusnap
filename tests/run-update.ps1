@@ -1,7 +1,7 @@
-﻿param([switch]$Live)
+﻿param([switch]$Live,[string]$Archive)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$archive = Join-Path $root ('releases\public-review\ToruSnap-v{0}-win-x64.zip' -f [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $root 'dist\ToruSnap.exe')).ProductVersion)
+if (!$Archive) { $Archive = Join-Path $root ('releases\public-review\ToruSnap-v{0}-win-x64.zip' -f [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $root 'dist\ToruSnap.exe')).ProductVersion) }
 $testDirectory = Join-Path $root ('test-output\app-update-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'

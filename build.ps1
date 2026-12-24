@@ -23,7 +23,9 @@ $ocrResources = foreach ($name in ($ocrFiles.Keys | Sort-Object)) {
 $staging = Join-Path $output ('.build-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $staging | Out-Null
 $stagedExe = Join-Path $staging 'ToruSnap.exe'
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 "/out:$stagedExe" "/win32manifest:$root\app.manifest" "/resource:$encoder,ToruSnap.cwebp.exe" $ocrResources /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll /reference:System.IO.Compression.dll $sources
+$noticeFile = Join-Path $staging 'THIRD-PARTY-NOTICES.txt'
+& (Join-Path $root 'third-party\New-Notices.ps1') -Destination $noticeFile
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 "/out:$stagedExe" "/win32manifest:$root\app.manifest" "/resource:$encoder,ToruSnap.cwebp.exe" "/resource:$noticeFile,ToruSnap.ThirdPartyNotices" "/resource:$root\LICENSE.txt,ToruSnap.Terms" $ocrResources /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll /reference:System.IO.Compression.dll $sources
 if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました。' }
 $destination = Join-Path $output 'ToruSnap.exe'
 $backup = Join-Path $staging 'ToruSnap.previous.exe'
@@ -32,9 +34,5 @@ if ([System.IO.Path]::GetDirectoryName($destination) -ne $output -or !([System.I
 if (Test-Path -LiteralPath $destination) { Move-Item -LiteralPath $destination -Destination $backup }
 try { Move-Item -LiteralPath $stagedExe -Destination $destination }
 catch { if ((Test-Path -LiteralPath $backup) -and !(Test-Path -LiteralPath $destination)) { Move-Item -LiteralPath $backup -Destination $destination }; throw }
-$notices = @('WebP support: libwebp 1.6.0 (cwebp), The WebM Project authors.','https://developers.google.com/speed/webp/docs/precompiled','')
-foreach ($name in @('COPYING','PATENTS','AUTHORS')) { $notices += Get-Content -LiteralPath (Join-Path $root "third-party\libwebp\$name"); $notices += '' }
-$notices += @('OCR: Tesseract 5.5.5 and tessdata_fast 4.1.0 (English and Japanese), Apache License 2.0.','https://github.com/tesseract-ocr/tesseract','https://github.com/tesseract-ocr/tessdata_fast','Native x64 binaries and notices from TesseractOCR 5.5.11 (Sicos1977).','https://www.nuget.org/packages/TesseractOCR/5.5.11','')
-foreach ($name in @('LICENSE-tesseract','LICENSE-leptonica')) { $notices += Get-Content -LiteralPath (Join-Path $ocrPath $name); $notices += '' }
-Set-Content -LiteralPath (Join-Path $output 'THIRD-PARTY-NOTICES.txt') -Value $notices -Encoding UTF8
+Copy-Item -LiteralPath $noticeFile -Destination $output -Force
 Write-Host "作成完了: $output\ToruSnap.exe"

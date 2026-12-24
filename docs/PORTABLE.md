@@ -1,4 +1,4 @@
-# ToruSnap v1.2.0
+# ToruSnap v1.2.1
 
 Windows向けスクリーンショットツールです。
 
@@ -48,12 +48,22 @@ Windows 10 / 11 の64ビット環境、.NET Framework 4.8を想定していま�
 
 「バージョン情報 → アップデートを確認」で、GitHubの最新正式版を確認できます。「はい」を選ぶと配布ZIPを取得・検証し、実行ファイルを入れ替えて再起動します。実行ファイルのあるフォルダーへの書き込み権限が必要です。未保存の画像があるときは「いいえ」を選び、保存してからやり直してください。設定と保存済み画像は引き継ぎます。
 
+## 利用条件
+
+個人・法人ともに、業務でも無料で使えます。ToruSnap本体・ソースコード・改変版の販売や有料配布には権利者の事前許可が必要です。全文は同梱の [LICENSE.txt](LICENSE.txt) またはアプリの「バージョン情報 → 利用条件」で確認できます。
+
+OCRなどに使用する第三者ライブラリーには、各ライセンスが適用されます。自動更新で実行ファイルだけが入れ替わった場合も、「バージョン情報 → 第三者ライセンス」から最新版の表記を確認できます。再配布する場合は、本体の利用条件と第三者ライセンスの両方を添付してください。
+
 ## 同梱ファイル
 
 - `ToruSnap.exe`：アプリ本体（WebPエンコーダーとOCRエンジン・言語データを内蔵）
 - `portable.txt`：ポータブルモードの指定
 - `README.md`：この説明書
-- `THIRD-PARTY-NOTICES.txt`：第三者ライブラリーの表記
+- `LICENSE.txt`：ToruSnap本体の利用条件
+- `THIRD-PARTY-NOTICES.txt`：第三者ライブラリーの著作権表示とライセンス全文。アプリの「バージョン情報 → 第三者ライセンス」からも確認できます。
 - `CHANGELOG.md`：更新履歴
+
+This software is based in part on the work of the Independent JPEG Group.
+This product includes software developed by the University of California, Berkeley.
 
 ソースコード・詳しい説明：https://github.com/keyya/torusnap
