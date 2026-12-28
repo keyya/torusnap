@@ -21,6 +21,75 @@ namespace ToruSnap {
             return new DrawingMark(tool,Color.Red,4,new[]{first,last},effectStrength:strength);
         }
         static bool Gray(Color pixel) {return pixel.R>20&&pixel.R<235&&pixel.R==pixel.G&&pixel.G==pixel.B&&pixel.A==255;}
+        static void PictureMouse(PictureBox picture,string method,MouseButtons button,Point point) {
+            var args=new MouseEventArgs(button,1,point.X,point.Y,0);
+            typeof(Control).GetMethod("OnMouse"+method,Private).Invoke(picture,new object[]{args});
+        }
+        static void TestPreviewGestures() {
+            using(var original=White(800,480))using(var form=new PreviewForm()) {
+                form.Display(original,null,"撮影画像");Application.DoEvents();
+                var picture=(PictureBox)Field(form,"picture");var surface=(Panel)Field(form,"surface");
+                var bar=(Panel)Field(form,"bar");var footer=(Panel)Field(form,"footer");
+                var drawing=(ToolStrip)Field(form,"drawingBar");var edit=(Button)Field(form,"editButton");
+                var point=new Point(90,72);
+                var start=form.Bounds;
+                PictureMouse(picture,"Down",MouseButtons.Left,point);
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(110,82));
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(95,77));
+                PictureMouse(picture,"Up",MouseButtons.Left,point);
+                Check(form.Left==start.Left+25&&form.Top==start.Top+15&&form.Size==start.Size&&!picture.Capture,"画像を左ドラッグしてプレビュー全体を移動し、離すと停止");
+                var moved=form.Bounds;
+                PictureMouse(picture,"Move",MouseButtons.None,new Point(10,10));
+                Check(form.Bounds==moved,"左ボタンを離した後はカーソルに追従しない");
+                PictureMouse(picture,"Down",MouseButtons.Left,point);
+                picture.Capture=false;
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(150,110));
+                Check(form.Bounds==moved,"ドラッグ中にマウスキャプチャを失ったら移動を中止");
+                var view=surface.RectangleToScreen(surface.ClientRectangle);
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(form.FormBorderStyle==FormBorderStyle.None&&!bar.Visible&&!footer.Visible&&!drawing.Visible&&form.ClientSize==picture.Size,"右クリックで枠・操作バー・フッターを隠し画像だけを表示");
+                Check(form.Bounds==view&&form.TopMost,"画像だけの表示でも画像の位置と大きさ・最前面を維持");
+                var hover=Message.Create(picture.Handle,0x0200,IntPtr.Zero,new IntPtr((3<<16)|3));
+                Check(form.PreFilterMessage(ref hover),"画像だけの表示でも四隅のサイズ変更を優先");
+                var location=form.Location;
+                PictureMouse(picture,"Down",MouseButtons.Left,point);
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(74,64));
+                PictureMouse(picture,"Up",MouseButtons.Left,point);
+                Check(form.Left==location.X-16&&form.Top==location.Y-8,"画像だけを表示中も左ドラッグで移動");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(form.FormBorderStyle==FormBorderStyle.Sizable&&bar.Visible&&footer.Visible&&!drawing.Visible&&form.Size==start.Size,"再度右クリックで通常のプレビューに戻る");
+                edit.PerformClick();Application.DoEvents();
+                var rect=form.Bounds;
+                PictureMouse(picture,"Down",MouseButtons.Left,point);
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(210,160));
+                PictureMouse(picture,"Up",MouseButtons.Left,new Point(210,160));
+                var document=(AnnotationDocument)Field(form,"drawings");
+                Check(form.Bounds==rect&&document.Count==1,"編集中の左ドラッグはウィンドウを動かさず描画する");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(!drawing.Visible&&form.FormBorderStyle==FormBorderStyle.None&&document.Count==1,"画像だけの表示では描画ツールを隠し、編集結果を保持");
+                var bare=form.Location;
+                PictureMouse(picture,"Down",MouseButtons.Left,point);
+                PictureMouse(picture,"Move",MouseButtons.Left,new Point(102,77));
+                PictureMouse(picture,"Up",MouseButtons.Left,point);
+                Check(form.Location==new Point(bare.X+12,bare.Y+5)&&document.Count==1,"編集中から画像だけに切り替えると、描画せずに移動できる");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(drawing.Visible&&document.Count==1&&form.Size==rect.Size,"通常表示に戻すと編集ツールとウィンドウサイズが復元");
+                edit.PerformClick();((Button)Field(form,"zoom")).PerformClick();Application.DoEvents();
+                form.MinimumSize=Size.Empty;form.Size=new Size(470,330);Application.DoEvents();
+                surface.AutoScrollPosition=new Point(120,80);var scroll=surface.AutoScrollPosition;
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(!surface.AutoScroll&&picture.Dock==DockStyle.Fill,"実寸表示のスクロールバーを隠して全体を表示");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check((bool)Field(form,"actualPixels")&&surface.AutoScrollPosition==scroll&&scroll.X<0,"実寸表示のスクロール位置を復元");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);
+                using(var portrait=White(280,420))form.Display(portrait,null,"撮影画像");
+                Application.DoEvents();
+                Check(form.FormBorderStyle==FormBorderStyle.None&&!bar.Visible&&!footer.Visible&&picture.Size==form.ClientSize,"次の撮影でも画像のみの表示を維持");
+                PictureMouse(picture,"Click",MouseButtons.Right,point);Application.DoEvents();
+                Check(bar.Visible&&footer.Visible&&!((bool)Field(form,"actualPixels")),"新しい画像には以前の実寸表示やスクロール位置を引き継がない");
+                form.Close();
+            }
+        }
         static void TestCrop() {
             using(var original=Stripes(64,48)) {
                 var model=new AnnotationDocument();
@@ -136,6 +205,7 @@ namespace ToruSnap {
                 File.WriteAllText(Path.Combine(root,"portable.txt"),"test");L.SetLanguage("ja");
                 TestPixelEffects();
                 TestCrop();
+                TestPreviewGestures();
                 var model=new AnnotationDocument();
                 using(var original=White(400,240)) {
                     model.Add(new DrawingMark(DrawingTool.Ellipse,Color.Red,6,new[]{new PointF(20,20),new PointF(100,100)}));

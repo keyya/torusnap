@@ -10,7 +10,7 @@ namespace ToruSnap {
     internal sealed partial class PreviewForm : ThemedForm, IMessageFilter {
         Bitmap image,sourceImage;
         readonly PictureBox picture;
-        readonly Panel surface;
+        readonly Panel surface,bar,footer;
         readonly Label info;
         readonly Button zoom;
         readonly ComboBox historyPicker;
@@ -21,6 +21,9 @@ namespace ToruSnap {
         internal event Action<CaptureEntry> ImageSaved;
         readonly ToolTip tip = new ToolTip();
         bool actualPixels;
+        bool movingPreview,imageOnly,restoreDrawing,restoreActualPixels;
+        Point dragOffset,restoreScroll;
+        Size restoreViewport;
         bool resizeHover;
         bool fitting;
         Rectangle resizeStart;
@@ -29,7 +32,7 @@ namespace ToruSnap {
         string imagePath,previewMessage;
         internal PreviewForm() {
             Text=AppInfo.WindowTitle(L.T("スクリーンショット — ToruSnap")); ClientSize=new Size(950,650); MinimumSize=new Size(790,360); MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen; BackColor=Theme.Paper; Font=new Font("Yu Gothic UI",10);KeyPreview=true;TopMost=true;
-            var bar=new Panel {Dock=DockStyle.Top,Height=30,BackColor=Theme.Surface,Tag=ThemeRole.Surface}; Controls.Add(bar);
+            bar=new Panel {Dock=DockStyle.Top,Height=30,BackColor=Theme.Surface,Tag=ThemeRole.Surface}; Controls.Add(bar);
             var details=new Panel {Dock=DockStyle.Fill,Tag=ThemeRole.Surface};bar.Controls.Add(details);
             info=Theme.Label("",0,0,380,30,9,Theme.Ink); info.Dock=DockStyle.Fill;info.Padding=new Padding(12,0,0,0);info.AutoEllipsis=true;details.Controls.Add(info);
             historyPicker=new ThemedComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill,DropDownWidth=520,MaxDropDownItems=8,AccessibleName=L.T("撮影履歴"),Visible=false};details.Controls.Add(historyPicker);
@@ -40,19 +43,23 @@ namespace ToruSnap {
             var copy=ToolbarButton(L.T("コピー"),179,65);copy.Click+=delegate {CopyImage();};actionBar.Items.Add(HostButton(copy));
             var save=ToolbarButton(L.T("名前を付けて保存"),248,154);actionBar.Items.Add(HostButton(save));save.Click+=delegate {SaveAs();};
             InitializeDrawing(actionBar);
-            var footer=new Panel {Dock=DockStyle.Bottom,Height=24,BackColor=Theme.Surface,Tag=ThemeRole.Surface};Controls.Add(footer);
+            footer=new Panel {Dock=DockStyle.Bottom,Height=24,BackColor=Theme.Surface,Tag=ThemeRole.Surface};Controls.Add(footer);
             var pin=new CheckBox {Text=L.T("常に手前に表示"),Checked=true,AutoSize=false,Location=new Point(12,2),Size=new Size(160,20),Font=new Font("Yu Gothic UI",9),Margin=Padding.Empty,Padding=Padding.Empty};pin.CheckedChanged+=delegate {TopMost=pin.Checked;};footer.Controls.Add(pin);
-            var hint=Theme.Label(L.T("Ctrl+C  コピー    Ctrl+S  保存    Esc  閉じる"),260,0,480,24,9,Theme.Muted);footer.Controls.Add(hint);
+            var hint=Theme.Label(L.T("Ctrl+C  コピー    Ctrl+S  保存    右クリック  画像のみ    Esc  閉じる"),190,0,490,24,9,Theme.Muted);footer.Controls.Add(hint);
             surface=new Panel {Dock=DockStyle.Fill,AutoScroll=true,BackColor=Theme.Canvas,Tag=ThemeRole.Canvas}; Controls.Add(surface);surface.BringToFront();
             picture=new PictureBox {BackColor=Color.Transparent};surface.Controls.Add(picture);surface.Resize+=delegate {LayoutImage();};
             bar.SendToBack();
             picture.Paint+=PaintDraft;picture.MouseDown+=DrawingMouseDown;picture.MouseMove+=DrawingMouseMove;picture.MouseUp+=DrawingMouseUp;
-            picture.MouseCaptureChanged+=delegate {if(!picture.Capture)CancelDraft();};
+            picture.MouseDown+=StartPreviewMove;
+            picture.MouseMove+=MovePreview;
+            picture.MouseUp+=delegate(object sender,MouseEventArgs e) {if(e.Button==MouseButtons.Left)EndPreviewMove();};
+            foreach(Control control in new Control[]{picture,surface,bar,details,info,footer,hint})control.MouseClick+=PreviewClick;
+            picture.MouseCaptureChanged+=delegate {if(!picture.Capture) {movingPreview=false;CancelDraft();}};
             KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.Control&&e.KeyCode==Keys.C) {CopyImage();e.SuppressKeyPress=true;}
                 if(e.Control&&e.KeyCode==Keys.S) {SaveAs();e.SuppressKeyPress=true;}
                 if(e.Control&&e.KeyCode==Keys.Z&&drawings!=null) {CancelDraft();drawings.Undo();e.SuppressKeyPress=true;}
-                if(e.KeyCode==Keys.Escape) {if(ocrSelecting)StopOcrSelection();else if(draftPoints.Count>0)CancelDraft();else Close();e.SuppressKeyPress=true;}
+                if(e.KeyCode==Keys.Escape) {if(movingPreview)EndPreviewMove();else if(ocrSelecting&&drawingBar.Visible)StopOcrSelection();else if(draftPoints.Count>0)CancelDraft();else Close();e.SuppressKeyPress=true;}
             };
             FormClosing+=delegate {CancelDraft();};
             Application.AddMessageFilter(this);
@@ -84,7 +91,9 @@ namespace ToruSnap {
         int ResizeCorner(Point point) {
             if(WindowState!=FormWindowState.Normal)return 0;
             uint dpi=Native.GetDpiForWindow(Handle);if(dpi==0)dpi=96;
-            return CornerHitTest(Bounds,point,(int)(24*dpi/96));
+            int grip=(int)(24*dpi/96);
+            if(imageOnly)grip=Math.Min(grip,Math.Min(Width,Height)/4);
+            return CornerHitTest(Bounds,point,grip);
         }
         protected override void WndProc(ref Message message) {
             if(message.Msg==0x0231)resizeStart=Bounds; // WM_ENTERSIZEMOVE
@@ -112,7 +121,7 @@ namespace ToruSnap {
             if(target==null||target.FindForm()!=this)return false;
             // Mouse messages over child panels do not reach the form's hit test.
             // Leave buttons, including the always-on-top checkbox, usable.
-            if(target is ButtonBase||target is TextBoxBase||target is UpDownBase||target is ComboBox||target is TrackBar||target is ToolStrip||target is ToolStripPanel||draftPoints.Count>0||(target==picture&&drawingBar.Visible)) {if(resizeHover) {Cursor.Current=target.Cursor;resizeHover=false;}return false;}
+            if(target is ButtonBase||target is TextBoxBase||target is UpDownBase||target is ComboBox||target is TrackBar||target is ToolStrip||target is ToolStripPanel||draftPoints.Count>0||movingPreview||(target==picture&&drawingBar.Visible)) {if(resizeHover) {Cursor.Current=target.Cursor;resizeHover=false;}return false;}
             long packed=message.LParam.ToInt64();
             Point point=target.PointToScreen(new Point(unchecked((short)(packed&0xffff)),unchecked((short)((packed>>16)&0xffff))));
             int corner=ResizeCorner(point);
@@ -127,6 +136,53 @@ namespace ToruSnap {
                 Native.SendMessage(Handle,0x00A1,new IntPtr(corner),position); // WM_NCLBUTTONDOWN starts native resizing
             }
             return true;
+        }
+        void PreviewClick(object sender,MouseEventArgs e) {
+            if(e.Button==MouseButtons.Right&&!movingPreview&&draftPoints.Count==0)ToggleImageOnly();
+        }
+        void StartPreviewMove(object sender,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left||drawingBar.Visible||image==null||WindowState!=FormWindowState.Normal)return;
+            if(!CurrentImageBounds().Contains(e.Location))return;
+            var screen=picture.PointToScreen(e.Location);
+            dragOffset=new Point(screen.X-Left,screen.Y-Top);
+            movingPreview=true;picture.Capture=true;
+        }
+        void MovePreview(object sender,MouseEventArgs e) {
+            if(!movingPreview)return;
+            if(e.Button!=MouseButtons.Left) {EndPreviewMove();return;}
+            var screen=picture.PointToScreen(e.Location);
+            Location=new Point(screen.X-dragOffset.X,screen.Y-dragOffset.Y);
+        }
+        void EndPreviewMove() {
+            if(!movingPreview)return;
+            movingPreview=false;picture.Capture=false;
+        }
+        void ToggleImageOnly() {
+            if(image==null||WindowState!=FormWindowState.Normal)return;
+            var viewport=new Rectangle(surface.PointToScreen(Point.Empty),surface.Size);
+            if(!imageOnly) {
+                restoreDrawing=drawingBar.Visible;
+                restoreActualPixels=actualPixels;
+                restoreScroll=new Point(-surface.AutoScrollPosition.X,-surface.AutoScrollPosition.Y);
+                restoreViewport=surface.Size;
+            }else if(restoreActualPixels)viewport.Size=restoreViewport;
+            // Keep the image in place while changing the non-client frame and tool rows.
+            MinimumSize=Size.Empty;
+            SuspendLayout();
+            try {
+                imageOnly=!imageOnly;
+                actualPixels=!imageOnly&&restoreActualPixels;
+                bar.Visible=footer.Visible=!imageOnly;
+                drawingBar.Visible=!imageOnly&&restoreDrawing;
+                FormBorderStyle=imageOnly?FormBorderStyle.None:FormBorderStyle.Sizable;
+            }finally {ResumeLayout(true);}
+            LayoutImage();
+            var origin=surface.PointToScreen(Point.Empty);
+            Bounds=new Rectangle(viewport.X-(origin.X-Left),viewport.Y-(origin.Y-Top),
+                viewport.Width+Width-surface.Width,viewport.Height+Height-surface.Height);
+            FitWindow(false);
+            if(actualPixels)surface.AutoScrollPosition=restoreScroll;
+            RefreshDrawingState();
         }
         static Button ToolbarButton(string text,int x,int width) {
             var button=Theme.Button(text,x,3,width,24);
@@ -148,6 +204,7 @@ namespace ToruSnap {
             }finally {historyPicker.EndUpdate();refreshingHistory=false;}
         }
         internal void Display(Bitmap bitmap,string path,string message,Settings settings=null,DateTime? timestamp=null,CaptureEntry entry=null) {
+            EndPreviewMove();restoreActualPixels=false;
             StopOcrSelection();CancelDraft();if(drawings!=null)drawings.Changed-=DrawingsChanged;
             picture.Image=null;if(sourceImage!=null)sourceImage.Dispose();sourceImage=(Bitmap)bitmap.Clone();
             drawings=entry==null?new AnnotationDocument():entry.Drawings;drawings.Changed+=DrawingsChanged;
@@ -181,7 +238,7 @@ namespace ToruSnap {
                 MinimumSize=new Size(minimum.Width+chrome.Width,minimum.Height+chrome.Height);
             }finally {fitting=false;}
         }
-        void ExitActualPixels() {if(actualPixels) {actualPixels=false;LayoutImage();}}
+        void ExitActualPixels() {restoreActualPixels=false;if(actualPixels) {actualPixels=false;LayoutImage();}}
         void LayoutImage() {
             if(image==null) return;
             surface.AutoScroll=actualPixels;surface.AutoScrollPosition=Point.Empty;

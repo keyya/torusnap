@@ -191,7 +191,7 @@ namespace ToruSnap {
             {"コピー","Copy"},
             {"名前を付けて保存","Save as"},
             {"常に手前に表示","Always on top"},
-            {"Ctrl+C  コピー    Ctrl+S  保存    Esc  閉じる","Ctrl+C  Copy    Ctrl+S  Save    Esc  Close"},
+            {"Ctrl+C  コピー    Ctrl+S  保存    右クリック  画像のみ    Esc  閉じる","Ctrl+C  Copy    Ctrl+S  Save    Right-click  Image only    Esc  Close"},
             {"コピーできませんでした。\n","Could not copy the image.\n"},
             {"保存できませんでした。\n","Could not save the image.\n"},
             {"ウィンドウを選択 — ToruSnap","Select a window — ToruSnap"},
